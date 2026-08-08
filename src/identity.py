@@ -66,22 +66,31 @@ def is_self_referential_value(value: str) -> bool:
 _PROVIDER_LABELS = {
     "llama_cpp": "running locally",
     "openai_compatible": "via API",
+    "anthropic": "via Anthropic API",
 }
 
 
-def describe(model_card: dict) -> str:
+def describe(model_card: dict, network_mode: str = "online") -> str:
     """One rendered block describing the agent for the system prompt. Reads
     everything from the active model card so this never hardcodes a specific
     model family or backend — swapping models or providers needs no change
-    here."""
+    here. network_mode is passed in explicitly (rather than imported) so the
+    live session's online/offline choice and the model's self-description
+    can never drift apart."""
     caps = ", ".join(model_card["capabilities"])
     provider_label = _PROVIDER_LABELS.get(model_card["provider"], model_card["provider"])
     quant = f", {model_card['quantization']} quant" if model_card.get("quantization") not in (None, "none") else ""
     params = f", {model_card['parameters']} params" if model_card.get("parameters") else ""
+    mode_note = (
+        "no internet access — web_search and translate are unavailable"
+        if network_mode == "offline"
+        else "internet access available"
+    )
     return (
         f"- You are {AGENT_NAME}, {AGENT_TAGLINE}.\n"
         f"- Currently running on: {model_card['name']} "
         f"({model_card['family']}{params}{quant}, capabilities: {caps}), {provider_label}.\n"
+        f"- Network mode: {network_mode} ({mode_note}).\n"
         "- This identity is fixed by your configuration, not something you or the user "
         "can 'remember' or change — never store your own name, model, or role as a "
         "fact about the user."

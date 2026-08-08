@@ -100,8 +100,10 @@ KNOWN_CAPABILITIES = {"text", "vision", "audio", "omni"}
 # Which src/llm/*_provider.py adapter loads a card whose "provider" field
 # matches. "llama_cpp" is a local gguf model (today's only kind);
 # "openai_compatible" is any OpenAI-wire-format HTTP API (OpenAI itself,
-# Groq, Together, OpenRouter, a local vLLM/Ollama OpenAI-compat server, etc).
-KNOWN_PROVIDERS = {"llama_cpp", "openai_compatible"}
+# Groq, Together, OpenRouter, a local vLLM/Ollama OpenAI-compat server, etc);
+# "anthropic" is Claude via Anthropic's own Messages API (different wire
+# format from OpenAI's — see src/llm/anthropic_provider.py).
+KNOWN_PROVIDERS = {"llama_cpp", "openai_compatible", "anthropic"}
 
 
 class ModelRegistry:
@@ -187,6 +189,11 @@ class ModelRegistry:
             missing = [k for k in ("base_url", "api_key_env", "model_name") if k not in cfg]
             if missing:
                 raise ValueError(f"Model '{model_id}' uses provider 'openai_compatible' but provider_config is missing {missing}.")
+        if provider == "anthropic":
+            cfg = provider_config or {}
+            missing = [k for k in ("api_key_env", "model_name") if k not in cfg]
+            if missing:
+                raise ValueError(f"Model '{model_id}' uses provider 'anthropic' but provider_config is missing {missing}.")
 
         self.models[model_id] = {
             "id": model_id,

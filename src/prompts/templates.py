@@ -48,7 +48,7 @@ Assistant: <think>now convert/refine with tool B</think>
 Assistant: <final_response><final answer></final_response>"""
 
 
-def self_model(model_card: dict) -> str:
+def self_model(model_card: dict, network_mode: str = "online") -> str:
     """The agent's model of itself: identity (fixed, from src/identity.py),
     plus when 'now' is. Injected every turn so identity questions get real
     answers without the model needing to guess or "remember" who it is."""
@@ -56,7 +56,7 @@ def self_model(model_card: dict) -> str:
     return (
         "WHO YOU ARE RIGHT NOW\n"
         f"- Current date/time: {now}.\n"
-        f"{identity.describe(model_card)}\n"
+        f"{identity.describe(model_card, network_mode)}\n"
         "- Your tools, memory, and past-session summaries are listed below — that IS "
         "what you know and can do; answer questions about yourself from it directly."
     )
@@ -91,6 +91,13 @@ def runtime_context(
             sections.append(
                 "WHAT YOU KNOW ABOUT THE USER: nothing stored yet. As you learn "
                 "facts about them, they will appear here."
+            )
+
+        graph_context = context_plan.sections.get("graph_context", "").strip()
+        if graph_context:
+            sections.append(
+                "RELATED TOPICS (entities and relationships from your memory graph):\n"
+                + graph_context
             )
 
         relevant_moments = context_plan.sections.get("relevant_past_moments", "").strip()

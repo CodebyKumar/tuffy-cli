@@ -39,3 +39,15 @@ def set_default_model(model_id: str) -> None:
     data = _load()
     data["default_model"] = model_id
     _save(data)
+
+
+def get_network_mode() -> str | None:
+    """Returns the user's last-chosen network mode ('online'/'offline'), or
+    None if never set (first run) - caller decides the first-run default."""
+    return _load().get("network_mode")
+
+
+def set_network_mode(mode: str) -> None:
+    data = _load()
+    data["network_mode"] = mode
+    _save(data)

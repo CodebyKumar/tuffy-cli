@@ -37,6 +37,19 @@ DB_DIR = os.path.join(_REPO_ROOT, "data", "memory")
 os.makedirs(DB_DIR, exist_ok=True)
 DB_PATH = os.path.join(DB_DIR, "tuffy.db")
 
+# Elastimem's own default worker_max_tokens (96) was sized for fact-only
+# extraction; since the upgraded package folds entity/relationship
+# extraction for the knowledge graph into the SAME completion call
+# (elastimem.extraction.extract_facts, gated on graph_hops > 0 at
+# STANDARD/FULL governor tiers), 96 tokens is no longer enough for the
+# model to close the JSON object once entities/relationships are added -
+# the completion gets cut off mid-payload, json.loads() fails, and the
+# whole extraction (facts included) is silently dropped. Raised here so
+# graph extraction actually produces stored nodes instead of truncating;
+# still small enough to stay a sub-second background call per elastimem's
+# own worker design.
+_WORKER_MAX_TOKENS = 320
+
 # Initialize singleton store. 4096 matches today's default local model
 # (src/models/configs/local.py); attach_llm() below corrects this to the
 # real model card the moment a session picks one, and switch_model() keeps
@@ -45,6 +58,7 @@ mem = elastimem.open(
     DB_PATH,
     context_tokens=4096,
     reserved_keys=frozenset(RESERVED_IDENTITY_KEYS),
+    worker_max_tokens=_WORKER_MAX_TOKENS,
 )
 
 def _adapt(agent_complete):
@@ -138,6 +152,7 @@ def clear_memory() -> None:
         DB_PATH,
         context_tokens=context_tokens,
         reserved_keys=frozenset(RESERVED_IDENTITY_KEYS),
+        worker_max_tokens=_WORKER_MAX_TOKENS,
     )
     # clear_memory() swaps `mem` for a brand-new store with no complete_fn of
     # its own — without re-attaching here, every background job (fact

@@ -177,7 +177,6 @@ class _MCPBridge:
             for tool in tools_result.tools:
                 self._register_tool(name, session, tool)
             connected.append(name)
-            print(f"[mcp] Connected to '{name}' ({len(tools_result.tools)} tool(s)).")
 
         _connected_servers.extend(connected)
         return connected

@@ -6,9 +6,32 @@ import os
 import sys
 import traceback
 
+# ELASTIMEM_TIER must land in os.environ before `import src.memory` below —
+# elastimem.open() reads Tier.from_env() once, at construction time, so
+# setting this any later (e.g. inside src/memory.py itself) would be too
+# late. Read straight out of .env here rather than requiring the user to
+# export it in their shell every session; a real exported var still wins,
+# matching src/llm/openai_compatible_provider.py's same dotenv-fallback
+# convention for API keys.
+if "ELASTIMEM_TIER" not in os.environ:
+    _dotenv_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    if os.path.isfile(_dotenv_path):
+        with open(_dotenv_path, encoding="utf-8") as _f:
+            for _line in _f:
+                _line = _line.strip()
+                if not _line or _line.startswith("#") or "=" not in _line:
+                    continue
+                _key, _, _value = _line.partition("=")
+                if _key.strip() == "ELASTIMEM_TIER":
+                    _value = _value.strip().strip("'\"")
+                    if _value:
+                        os.environ["ELASTIMEM_TIER"] = _value
+                    break
+
 from src.models import DEFAULT_MODEL, FALLBACK_MODEL
 from src.models.registry import registry as model_registry
-from src.settings import get_default_model
+from src.settings import get_default_model, get_network_mode, set_network_mode
+from src import network_mode as netmode
 from src.skills.loader import discover_skills, mcp_configs_from_skills
 from src.tools.mcp_client import connect_mcp_servers
 import src.tools  # noqa: F401 - registers tools (editing/coding/research/system) as a side effect of import
@@ -18,11 +41,31 @@ import src.skills  # noqa: F401 - registers the read_skill tool
 from src.cli.session import Session
 from src.cli.commands import handle_command
 from src.cli.turn import run_turn
-from src.cli.display import print_logo, print_session_info, C_DIM, C_USER, C_RESET
+from src.cli.display import print_logo, print_session_info, select_one, C_DIM, C_USER, C_RESET
+
+
+def _prompt_network_mode() -> str:
+    """Asks Online or Offline every startup via an arrow-key selector,
+    defaulting to (pre-selected on) the last persisted choice - or 'online'
+    on first run, matching today's actual default model. Returns 'online'
+    or 'offline'."""
+    last_choice = get_network_mode() or "online"
+    try:
+        mode = select_one("Online or offline mode?", ["online", "offline"], last_choice)
+    except (KeyboardInterrupt, EOFError):
+        print()
+        mode = last_choice
+
+    netmode.set_mode(mode)
+    set_network_mode(mode)
+    print(f"{C_DIM}Starting in {mode} mode.{C_RESET}\n")
+    return mode
 
 
 def main():
     print_logo()
+
+    network_choice = _prompt_network_mode()
 
     # Scans ./.tuffy/skills/*/ and auto-imports each skill's tools.py before
     # the first system prompt is built, so skill descriptions and
@@ -52,7 +95,17 @@ def main():
     # Works uniformly whether the chosen model is local or API - model cards
     # carry their own 'provider' field, so nothing here needs to special-case
     # model type.
-    startup_model = get_default_model() or DEFAULT_MODEL
+    persisted_default = get_default_model() or DEFAULT_MODEL
+
+    if network_choice == "offline":
+        # Hard restriction: offline means no API model may be active, no
+        # matter what's persisted as the general default. Prefer the user's
+        # own default if it's already local; otherwise use FALLBACK_MODEL.
+        card = model_registry.get(persisted_default)
+        startup_model = persisted_default if card["provider"] == "llama_cpp" else FALLBACK_MODEL
+    else:
+        startup_model = persisted_default
+
     try:
         session = Session(startup_model)
     except Exception as e:

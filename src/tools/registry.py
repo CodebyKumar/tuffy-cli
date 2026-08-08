@@ -97,15 +97,20 @@ class ToolRegistry:
             line += f" [{arg_docs}]"
         return line
 
-    def tool_lines(self) -> list[str]:
+    def tool_lines(self, exclude_names: set[str] = frozenset()) -> list[str]:
         """Prompt-ready lines, grouped under '== Title ==' headers so the
         model gets a domain signal alongside each tool's signature. Optional
-        arguments are marked with '?'."""
+        arguments are marked with '?'. exclude_names drops tools that aren't
+        usable right now (e.g. network tools while offline) so the model is
+        never shown a tool it can't actually call."""
         lines = []
         for group, schemas in self._grouped_schemas():
+            visible = [s for s in schemas if s["function"]["name"] not in exclude_names]
+            if not visible:
+                continue
             title = group_title(group)
             lines.append(f"== {title} ==")
-            lines.extend(self._tool_line(s) for s in schemas)
+            lines.extend(self._tool_line(s) for s in visible)
         return lines
 
     def tools_by_group(self) -> list[tuple[str, list[dict]]]:

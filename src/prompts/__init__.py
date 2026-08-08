@@ -15,6 +15,8 @@ import yaml
 from src.tools.registry import registry
 from src.skills.loader import skill_prompt_lines
 from src.prompts import templates
+from src import network_mode as netmode
+from src.tools.research import OFFLINE_UNAVAILABLE_TOOLS
 
 _PERSONAS_YAML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "personas.yaml")
 
@@ -35,11 +37,13 @@ def build_system_prompt(preset_name: str = None, model_card: dict = None, contex
     """Renders a named personas.yaml preset plus the agent's self-model and
     the current runtime context (tool signatures, memory, past sessions,
     lessons, protocol examples) into the full system prompt."""
+    mode = netmode.get_mode()
     sections = [load_preset(preset_name)]
     if model_card:
-        sections.append(templates.self_model(model_card))
+        sections.append(templates.self_model(model_card, mode))
+    exclude = OFFLINE_UNAVAILABLE_TOOLS if mode == "offline" else frozenset()
     sections.append(templates.runtime_context(
-        tool_lines=registry.tool_lines(),
+        tool_lines=registry.tool_lines(exclude_names=exclude),
         context_plan=context_plan,
         skill_lines=skill_prompt_lines(),
     ))

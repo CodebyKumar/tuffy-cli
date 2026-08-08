@@ -8,6 +8,15 @@ import sys
 import threading
 import time
 
+try:
+    import termios
+    import tty
+    _RAW_TERMINAL_SUPPORTED = True
+except ImportError:
+    # Windows has neither module; arrow-key selection falls back to plain
+    # numbered/typed input (see select_one() below).
+    _RAW_TERMINAL_SUPPORTED = False
+
 C_AI = "\033[38;2;0;255;180m"   # Mint
 C_USER = "\033[96m"             # Cyan
 C_DIM = "\033[2m"               # Faded gray
@@ -19,14 +28,7 @@ C_RESET = "\033[0m"
 CLEAR_LINE = "\r\033[K"
 _ANSI_RE = re.compile(r"\033\[[0-9;]*m")
 
-_BANNER = f"""{C_SUCCESS}{C_BOLD}
-  ████████╗██╗   ██╗███████╗███████╗██╗   ██╗
-  ╚══██╔══╝██║   ██║██╔════╝██╔════╝╚██╗ ██╔╝
-     ██║   ██║   ██║█████╗  █████╗   ╚████╔╝
-     ██║   ██║   ██║██╔══╝  ██╔══╝    ╚██╔╝
-     ██║   ╚██████╔╝██║     ██║        ██║
-     ╚═╝    ╚═════╝ ╚═╝     ╚═╝        ╚═╝
-     {C_RESET}"""
+_BANNER = f"{C_SUCCESS}{C_BOLD}▸ Tuffy{C_RESET}"
 
 
 def print_logo():
@@ -135,3 +137,94 @@ class Spinner:
         else:
             self._clear_last_render()
             sys.stdout.flush()
+
+
+def _read_key() -> str:
+    """Reads one keypress from stdin (already in raw mode - see select_one,
+    which sets it once for the whole selection loop rather than per key),
+    resolving arrow-key escape sequences ('\\x1b[A'/'\\x1b[B') to 'up'/'down'.
+    Falls back to the raw character for anything else (Enter, Ctrl-C, plain
+    letters)."""
+    ch = sys.stdin.read(1)
+    if ch == "\x1b":
+        ch += sys.stdin.read(1)
+        ch += sys.stdin.read(1)
+
+    if ch == "\x1b[A":
+        return "up"
+    if ch == "\x1b[B":
+        return "down"
+    if ch in ("\r", "\n"):
+        return "enter"
+    if ch in ("\x03", "\x04"):  # Ctrl-C / Ctrl-D
+        return "interrupt"
+    return ch
+
+
+def select_one(prompt: str, options: list[str], current: str) -> str:
+    """Interactive arrow-key selector: Up/Down moves the cursor, Enter
+    confirms. Starts on 'current' so the prompt always shows what's active
+    right now. Falls back to plain typed input (Enter = keep current) on
+    platforms without a raw terminal (e.g. Windows, or stdin not a TTY —
+    piped input in tests/scripts)."""
+    if not _RAW_TERMINAL_SUPPORTED or not sys.stdin.isatty():
+        raw = input(f"{prompt} [{current}] \u276f ").strip().lower()
+        for opt in options:
+            if raw == opt.lower():
+                return opt
+        return current
+
+    index = options.index(current) if current in options else 0
+
+    def render():
+        # \r\n, not \n: stdin is in raw mode for the duration of the
+        # selection loop, which also disables ONLCR output translation, so a
+        # bare \n would move the cursor down without returning to column 0.
+        sys.stdout.write(f"{C_USER}{prompt}{C_RESET}\r\n")
+        for i, opt in enumerate(options):
+            marker = f"{C_SUCCESS}\u276f{C_RESET}" if i == index else " "
+            label = f"{C_BOLD}{opt}{C_RESET}" if i == index else opt
+            current_tag = f" {C_DIM}(current){C_RESET}" if opt == current else ""
+            sys.stdout.write(f"  {marker} {label}{current_tag}\r\n")
+        sys.stdout.flush()
+
+    def clear(n_lines: int):
+        sys.stdout.write(f"\033[{n_lines}A")
+        for _ in range(n_lines):
+            sys.stdout.write("\033[K\033[B")
+        sys.stdout.write(f"\033[{n_lines}A")
+        sys.stdout.flush()
+
+    n_lines = len(options) + 1
+    fd = sys.stdin.fileno()
+    old_settings = termios.tcgetattr(fd)
+    sys.stdout.write("\033[?25l")  # hide cursor
+    render()
+    try:
+        tty.setraw(fd)
+        while True:
+            key = _read_key()
+            if key == "up":
+                index = (index - 1) % len(options)
+            elif key == "down":
+                index = (index + 1) % len(options)
+            elif key == "enter":
+                break
+            elif key == "interrupt":
+                clear(n_lines)
+                sys.stdout.write("\033[?25h")
+                sys.stdout.flush()
+                raise KeyboardInterrupt
+            else:
+                continue
+            clear(n_lines)
+            render()
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
+        sys.stdout.write("\033[?25h")  # show cursor
+
+    clear(n_lines)
+    chosen = options[index]
+    sys.stdout.write(f"{C_USER}{prompt}{C_RESET} {C_SUCCESS}{chosen}{C_RESET}\n")
+    sys.stdout.flush()
+    return chosen

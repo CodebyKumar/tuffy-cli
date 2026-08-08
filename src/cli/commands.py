@@ -11,6 +11,8 @@ from src.tools.mcp_client import connected_servers, connect_one_server, disconne
 from src.tools.mcp_install import resolve_server_config, append_server_config, remove_server_config, MCPInstallError
 from src.models.registry import registry as model_registry
 from src.settings import set_default_model
+from src import network_mode as netmode
+from src.settings import set_network_mode
 from src.skills.loader import list_skills
 from src.vision import encode_image_to_data_uri
 from src.cli.session import Session, estimate_tokens
@@ -25,6 +27,7 @@ _HELP_SECTIONS = [
         ("/purge", "wipe long-term memory database (archives old DB)"),
         ("/image <path>", "attach an image to your next message (vision models only)"),
         ("/mode [text|voice]", "show or switch input mode (text or voice)"),
+        ("/network [online|offline]", "show or switch network mode (offline restricts to local models, disables web tools)"),
     ]),
     ("Inspect", [
         ("/memory", "show summary, facts, sessions, and lessons from memory"),
@@ -114,6 +117,14 @@ def cmd_memory(session: Session, arg: str = ""):
             print(f"\n{C_DIM}Lessons learned:{C_RESET}")
             for l in lessons:
                 print(f"  - {l}")
+
+        clusters = memory.mem.clusters()
+        if clusters:
+            print(f"\n{C_DIM}Knowledge graph clusters:{C_RESET}")
+            for cluster in clusters[:10]:
+                label = cluster.get("label") or f"cluster {cluster['cluster_id']}"
+                members = ", ".join(cluster["members"][:8])
+                print(f"  - {label}: {members}")
         print()
         return
 
@@ -170,17 +181,38 @@ def cmd_memory(session: Session, arg: str = ""):
 
 # --- /models ---------------------------------------------------------------
 
+_PROVIDER_GROUP_TITLES = {
+    "llama_cpp": "Local (llama.cpp)",
+    "anthropic": "Anthropic (Claude)",
+    "openai_compatible": "OpenAI-compatible API",
+}
+# Display order: local first, then Claude (this codebase's primary API
+# provider), then other OpenAI-compatible providers. Any provider not listed
+# here (shouldn't happen - KNOWN_PROVIDERS is the source of truth) sorts last.
+_PROVIDER_DISPLAY_ORDER = ["llama_cpp", "anthropic", "openai_compatible"]
+
+
 def cmd_models(session: Session, arg: str):
     if not arg:
         print(f"{C_DIM}Available models:{C_RESET}")
+        by_provider: dict[str, list[str]] = {}
         for model_id in model_registry.list_ids():
-            card = model_registry.get(model_id)
-            marker = f"{C_SUCCESS}*{C_RESET}" if model_id == session.current_model_id else " "
-            caps = ", ".join(card["capabilities"])
-            provider = card["provider"]
-            tag = "local" if provider == "llama_cpp" else f"api: {provider}"
-            print(f"  {marker} {model_id} - {card['name']} [{caps}] ({tag})")
-        print(f"{C_DIM}  Use '/models info <id>' for full model card, '/models switch <id>' to switch, "
+            provider = model_registry.get(model_id)["provider"]
+            by_provider.setdefault(provider, []).append(model_id)
+        ordered_providers = sorted(
+            by_provider,
+            key=lambda p: (_PROVIDER_DISPLAY_ORDER.index(p) if p in _PROVIDER_DISPLAY_ORDER else len(_PROVIDER_DISPLAY_ORDER)),
+        )
+        for provider in ordered_providers:
+            model_ids = by_provider[provider]
+            title = _PROVIDER_GROUP_TITLES.get(provider, provider)
+            print(f"\n{C_BOLD}{C_BLUE}== {title} =={C_RESET}")
+            for model_id in model_ids:
+                card = model_registry.get(model_id)
+                marker = f"{C_SUCCESS}*{C_RESET}" if model_id == session.current_model_id else " "
+                caps = ", ".join(card["capabilities"])
+                print(f"  {marker} {model_id} - {card['name']} [{caps}]")
+        print(f"\n{C_DIM}Use '/models info <id>' for full model card, '/models switch <id>' to switch, "
               f"'/models default <id>' to switch and remember for next startup.{C_RESET}\n")
         return
 
@@ -221,9 +253,16 @@ def cmd_models(session: Session, arg: str):
 
     requested_id = arg
     try:
-        model_registry.get(requested_id)
+        card = model_registry.get(requested_id)
     except ValueError as e:
         print(f"{C_DIM}{e}{C_RESET}\n")
+        return
+
+    if netmode.is_offline() and card["provider"] != "llama_cpp":
+        print(
+            f"{C_WARN}Can't switch to '{requested_id}' — it's an API model and you're in "
+            f"offline mode. Run '/network online' first, or pick a local model.{C_RESET}\n"
+        )
         return
 
     if requested_id == session.current_model_id:
@@ -240,6 +279,49 @@ def cmd_models(session: Session, arg: str):
     if make_default:
         set_default_model(requested_id)
         print(f"{C_SUCCESS}'{requested_id}' is now the default model - it will load automatically next time Tuffy starts.{C_RESET}\n")
+
+
+# --- /network ------------------------------------------------------------
+
+def cmd_network(session: Session, arg: str):
+    from src.models import FALLBACK_MODEL
+
+    arg = arg.strip().lower()
+    if not arg:
+        print(f"{C_DIM}Current network mode: {netmode.get_mode()}. Use '/network online' or '/network offline' to switch.{C_RESET}\n")
+        return
+
+    if arg not in ("online", "offline"):
+        print(f"{C_DIM}Unknown mode: {arg}. Use '/network online' or '/network offline'.{C_RESET}\n")
+        return
+
+    if arg == netmode.get_mode():
+        print(f"{C_DIM}Already in {arg} mode.{C_RESET}\n")
+        return
+
+    netmode.set_mode(arg)
+    set_network_mode(arg)
+
+    if arg == "offline":
+        previous_model_id = session.current_model_id
+        card = model_registry.get(previous_model_id)
+        if card["provider"] != "llama_cpp":
+            try:
+                session.switch_model(FALLBACK_MODEL)
+                print(
+                    f"{C_SUCCESS}Switched to offline mode — moved to local model "
+                    f"'{FALLBACK_MODEL}' since '{previous_model_id}' needs the network.{C_RESET}\n"
+                )
+                return
+            except Exception as e:
+                print(f"{C_WARN}Switched to offline mode, but couldn't load local fallback model: {e}{C_RESET}\n")
+                return
+        print(f"{C_SUCCESS}Switched to offline mode.{C_RESET}\n")
+    else:
+        print(
+            f"{C_SUCCESS}Switched to online mode. Current model '{session.current_model_id}' "
+            f"still active — use '/models switch <id>' to pick an API model if you want one.{C_RESET}\n"
+        )
 
 
 # --- /image ------------------------------------------------------------
@@ -394,6 +476,7 @@ def cmd_status(session: Session):
     print(f"{C_SUCCESS}Session status{C_RESET}")
     print(f"  model       : {card['name']} ({session.current_model_id})")
     print(f"  provider    : {card['provider']}")
+    print(f"  network     : {netmode.get_mode()}")
     print(f"  vision      : {vision}")
     print(f"  turns so far: {turns}")
     print(f"  pending img : {'yes' if session.pending_image_data_uri else 'no'}")
@@ -446,6 +529,10 @@ def handle_command(session: Session, stripped: str) -> str:
 
     if command == "/models" or command.startswith("/models "):
         cmd_models(session, stripped[len("/models"):].strip())
+        return "handled"
+
+    if command == "/network" or command.startswith("/network "):
+        cmd_network(session, stripped[len("/network"):].strip())
         return "handled"
 
     if command == "/image" or command.startswith("/image "):

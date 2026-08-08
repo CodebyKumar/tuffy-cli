@@ -7,9 +7,17 @@ from datetime import datetime, timedelta
 from ddgs import DDGS
 
 from src.tools.registry import registry
+from src import network_mode
 
 _TRANSLATE_ENDPOINT = "https://translate.googleapis.com/translate_a/single"
 _TRANSLATE_TIMEOUT = 8
+
+# Tools in this module that need real internet access - excluded from the
+# system prompt's tool list while offline (src/prompts/__init__.py) and
+# refused at call time too, in case the model calls one anyway.
+OFFLINE_UNAVAILABLE_TOOLS = {"web_search", "translate"}
+
+_OFFLINE_MESSAGE = "unavailable in offline mode — no internet access. Use '/network online' to re-enable it."
 
 
 @registry.register(
@@ -23,6 +31,8 @@ _TRANSLATE_TIMEOUT = 8
     group="research",
 )
 def web_search(query: str, mode: str = "text") -> str:
+    if network_mode.is_offline():
+        return f"web_search {_OFFLINE_MESSAGE}"
     try:
         with DDGS() as ddgs:
             if mode.strip().lower() == "news":
@@ -82,6 +92,8 @@ def get_datetime(offset_days: str = "0") -> str:
     group="research",
 )
 def translate(text: str, target_language_code: str = "") -> str:
+    if network_mode.is_offline():
+        return f"translate {_OFFLINE_MESSAGE}"
     try:
         target_language_code = (target_language_code or "").strip().lower()
 
