@@ -8,102 +8,110 @@ Branch: `hackathon/tuffy-cli-submission`
 Building under **Build the *Next* Audacious**: **Next**, a genuinely new capability rather than an
 incremental feature, and **Audacious**, a bold architectural bet backed by a real, working proof,
 not a slide. Primary angle: **next frontier capability**. Elastimem is a self-built agent memory
-framework, not a repackaging of vector-database-plus-chatbot memory, and this event is a focused
-proof that its newest capability, the graph layer, works live through Claude. Secondary angle:
-**infrastructure everyone else will build on**. Elastimem is infrastructure other products already
-build on, not code embedded only in this one.
+framework: temporally-versioned facts, hybrid recall, a background consolidation worker, and a
+hardware-aware Memory Governor that scales the whole system to the machine it's running on, not a
+repackaging of vector-database-plus-chatbot memory. This event is a focused proof that the whole
+framework works end to end through Claude, including its newest piece, the graph layer. Secondary
+angle: **infrastructure everyone else will build on**. Elastimem is infrastructure other products
+already build on, not code embedded only in this one.
 
-## Project name and description
+## Devfolio submission fields
 
-**Name**: Tuffy CLI
+**Name**: Tuffy CLI: Memory-Native AI Agent
 
-**One-liner**: A terminal AI agent that remembers like a person, not a chatbot, and can run
-entirely offline or with Claude driving it, on the same codebase, with the same tools.
+**Tagline**: A memory framework built for local AI agents
 
-**Description**: A local-first terminal AI agent built around Elastimem, our own memory framework
-with versioned facts, hybrid recall, and a knowledge graph. This event brought Tuffy CLI current
-with Elastimem's full feature set and proved it end to end, wired Claude in as a native model
-provider driving the agent loop and memory pipeline, and built an enforced online/offline mode
-that switches live.
+**Technologies**: python, claude, anthropic-api, sqlite, cli, llm-agent, agent-memory, elastimem,
+llamacpp, voice-ai
 
-## The problem
+---
+
+## What is the problem your project solves?
 
 Typical agent memory is a vector database bolted onto a chatbot: no sense of time, no sense of
 relationships between facts, and no graceful behavior on weak hardware or no network. Tuffy CLI's
 bet is that memory deserves its own architecture, and that "local-first" should be provable, not
-just claimed. Elastimem is that architecture; this event proved its newest capability, the graph
-layer, works through a real model, and proved local-first and Claude-is-core can both be true at
-once.
+just claimed. Elastimem is that architecture: versioned facts, hybrid recall, a background
+consolidation worker, and a Memory Governor that scales the whole system to the available hardware.
+This event proved that whole framework works end to end through a real model, including its newest
+piece, the graph layer, and proved local-first and Claude-is-core can both be true at once.
 
-## What it is
+## How you are solving it?
 
 A terminal AI agent with a ReAct-style tool-calling loop that works identically across model
-providers, a tool registry plus skills and MCP support, voice mode, Elastimem-backed persistent
+providers, a tool registry plus skills and MCP support, voice mode, and Elastimem-backed persistent
 memory (versioned facts, hybrid recall, background consolidation, hardware-aware budgets, and a
-relationship graph), a choice of local, OpenAI-compatible, or Claude model backends, and an
-enforced online/offline mode switchable at startup or live.
+relationship graph), switchable between a local model and Claude live.
 
-## What we built during this event
+Built during this event:
 
-### Elastimem: the memory framework behind Tuffy CLI
-Elastimem already existed as a standalone memory framework backing more than one product. This
-event brought Tuffy CLI current with its full feature set, including the graph layer, and verified
-the whole thing end to end rather than trusting that it imported. That verification found and fixed
-two real gaps: the system prompt was never reading the graph data Elastimem computed, and the
-background extraction worker's token budget was too small once graph extraction was added, silently
-truncating and discarding entire extractions. Both were confirmed fixed with real stored data, not
-just passing tests, and Elastimem's upstream suite plus Tuffy CLI's full suite passed throughout.
-On lower-RAM hardware, Elastimem's Memory Governor caps how much graph context can be rendered per
-query rather than turning graph retrieval off, and traversal is confirmed working directly against
-real stored data at that tier.
+- Brought Tuffy CLI current with Elastimem's full feature set including the graph layer, and
+  verified the whole thing end to end rather than trusting that it imported, fixing two real gaps
+  (a prompt template that never read the graph data, and a token budget that silently truncated
+  graph extractions), and later pulled a further upstream fix that raises the graph floor on
+  low-RAM hardware.
+- Built a native Anthropic Messages API provider so Claude drives the agent loop and memory pipeline
+  as a first-class model, verified live against the real API including a genuine bug only live
+  testing caught.
+- Built a complete, enforced online/offline network mode, live-switchable, that blocks API models
+  and network tools offline rather than just labeling them off.
+- Added Maya Research's cloud text-to-speech as the online voice engine alongside the existing
+  local Whisper/Piper path offline, with the model's own reply style aware of which one is active.
 
-### Claude API integration
-Built a real Anthropic Messages API provider, not a config entry on an existing OpenAI-compatible
-path. Verified live against the real API: streaming, a full tool-use loop with self-correction, and
-Elastimem's memory pipeline all running through Claude. Live testing caught and fixed a genuine bug,
-an invalid parameter combination the mocked path never would have surfaced. Claude Haiku 4.5 is now
-the default model.
+Existing before this event: Tuffy CLI itself (local/API model switching, tool registry, skills and
+MCP client, voice mode with local Whisper/Piper, an earlier Elastimem integration without the graph
+layer). Elastimem itself, including its graph layer, is a separate standalone project that also
+predates the event and already backs more than one product.
 
-### Online and offline mode
-A live-switchable network mode, chosen at startup or with `/network online|offline`, that is
-enforced rather than cosmetic: offline blocks API models from loading or being switched to, strips
-network-dependent tools from what the agent is even told it can call, and the agent's own
-self-description always reflects the real mode. This is the piece that proves Claude-is-core and
-local-first can coexist in one system, not two features sitting next to each other.
+## How Did You Use Claude?
+
+Claude is the model actually driving the agent: a native Anthropic Messages API provider built for
+this event speaks Anthropic's real wire format directly, not an OpenAI-compatible shim, and Claude
+Haiku 4.5 is the default model so both the tool-calling loop and Elastimem's background
+memory-extraction pipeline run on Claude out of the box. Specifically, Claude is what "online" mode
+means in Tuffy CLI: the enforced online/offline toggle puts Claude in the driver's seat whenever the
+agent is online, reasoning, calling tools, and driving memory extraction itself, and only falls back
+to a local model when offline. Verified live against the real API: streaming, a full tool-use loop
+with self-correction, code execution rather than asserted answers, and Elastimem's memory pipeline
+all confirmed working end to end with Claude generating the completions. Claude is also the
+reasoning engine behind the graph-memory capability that is this submission's centerpiece,
+extracting entities and relationships into Elastimem's knowledge graph and grounding replies in what
+the graph surfaces back.
+
+## What is the deployed URL for this project?
+
+Tuffy CLI is a local-first terminal application with no web deployment by design. The public
+repository is the closest equivalent: https://github.com/CodebyKumar/tuffy-cli
+
+---
 
 ## Challenges we ran into
 
-The real challenge was not packaging, it was that typical agent memory design breaks down at scale.
-Vector-similarity memory has no sense that a fact can be corrected over time, and no way to answer
-relationship questions that live between facts rather than inside one. Elastimem's versioned facts
-and graph layer exist specifically to close those two gaps, and proving that meant catching two
-silent failures that only real end-to-end testing would surface: a token budget too small once graph
-extraction was added, which discarded whole extractions with no visible error, and a prompt template
-that never read the graph data it was given. The same pattern repeated on the Claude side, where an
-invalid parameter combination only surfaced once a real key hit the real API. Two smaller,
-ordinary fights also came up: unpushed local commits on the Elastimem repository, and a missing
-extras flag that silently dropped voice dependencies during install.
+The real challenge was not packaging, it was that **typical agent memory design breaks down at
+scale**: vector-similarity memory has no sense that a fact can be corrected over time, and no way to
+answer relationship questions that live between facts rather than inside one. Elastimem's versioned
+facts and graph layer exist specifically to close those two gaps.
+
+- **A token budget too small once graph extraction was added** silently discarded whole extractions
+  with no visible error, only caught by real end-to-end testing, not passing unit tests.
+- **A prompt template that never read the graph data it was given** meant correctly stored graph
+  data still never reached the model.
+- **An invalid parameter combination on the Claude side** only surfaced once a real key hit the real
+  API, not through any mock.
+- Two smaller, ordinary fights: **unpushed local commits** on the Elastimem repository, and **a
+  missing extras flag** that silently dropped voice dependencies during install.
 
 ## Key decisions
 
-Offline mode is enforced mechanically rather than just displayed, because a restriction the model
-can silently ignore proves nothing at demo time. Network mode is threaded through the existing agent
-loop and memory pipeline as a plain value rather than a duplicated code path, keeping local-versus-
-Claude and online-versus-offline as one system. The graph layer was prioritized for verification over
-adding new memory features, since it was Elastimem's newest and least-proven piece. Claude Haiku 4.5
-was chosen as the default model to keep startup fast and cheap while still proving the full loop runs
-natively through Claude.
-
-## Pre-existing work disclosure
-
-Existing before the event: Tuffy CLI itself (local/API model switching, tool registry, skills and
-MCP client, voice mode, an earlier Elastimem integration without the graph layer). Elastimem itself,
-including its graph layer, is a separate standalone project that also predates the event.
-
-Built during the event: publishing and adopting Elastimem's current state including the graph layer,
-verified end to end; a new native Anthropic Messages API provider with three Claude model cards,
-verified live; and a complete, enforced online/offline network mode built from the startup selector
-through tool-list filtering and live self-description.
+- Offline mode is enforced mechanically rather than just displayed, because a restriction the model
+  can silently ignore proves nothing at demo time.
+- Network mode is threaded through the existing agent loop and memory pipeline as a plain value
+  rather than a duplicated code path, keeping local-versus-Claude and online-versus-offline as one
+  system.
+- The graph layer was prioritized for verification over adding new memory features, since it was
+  Elastimem's newest and least-proven piece.
+- Claude Haiku 4.5 was chosen as the default model to keep startup fast and cheap while still
+  proving the full loop runs natively through Claude.
 
 ## Demo
 
