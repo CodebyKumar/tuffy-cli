@@ -27,7 +27,7 @@ voice = [
 ]
 
 [tool.uv.sources]
-elastimem = { git = "https://github.com/CodebyKumar/elastimem.git", rev = "58fc1a2c14c544da0bf9b5a75a142662761d5407" }
+elastimem = { git = "https://github.com/CodebyKumar/elastimem.git", rev = "7b56c92f3a6c1b92a6cda8e41232c2655dcb0b1b" }
 
 [dependency-groups]
 dev = [

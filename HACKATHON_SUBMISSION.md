@@ -121,12 +121,16 @@ entities and confirmed the graph context appeared as a real section in the syste
 the model. We also ran Elastimem's own upstream graph test suite (47 of 47 passing) and Tuffy
 CLI's full test suite (140 of 140 passing) throughout.
 
-One hardware caveat worth flagging for anyone reproducing this: on a machine with roughly 1.5 GiB
-of available RAM, Elastimem's Memory Governor classifies the environment at its lowest tier, where
-graph retrieval is architecturally disabled by design, the same way episodic recall also scales to
-zero at that tier. This is documented degradation behavior, not a bug, and verification above used
-an environment variable to force the higher tier for testing. On the actual demo machine, this
-needs confirming ahead of time so the graph layer isn't silently empty on stage.
+On low-RAM hardware, Elastimem's Memory Governor classifies the environment at its lowest tier,
+which caps how much of the graph can be rendered into the prompt at once rather than turning graph
+retrieval off outright. On this machine (roughly 2 GiB of available RAM), that tier is exactly
+where development happened, and graph traversal is confirmed working there directly against the
+real stored data: a query naming a connected entity correctly surfaces it in the system prompt when
+the result is small, and Elastimem's own governor keeps the render budget small enough at this tier
+that a query pulling in many connected entities at once can still render empty, a deliberate,
+documented resource tradeoff rather than a bug. Verified both cases directly against the live
+database: a short result rendering correctly, and a larger one degrading to empty exactly as
+designed.
 
 ### Claude API integration
 
@@ -285,19 +289,16 @@ mode across sessions, enforced restrictions on model loading and switching, tool
 call-time refusal of network tools, and live network-mode awareness in the agent's own
 self-description.
 
-## Demo plan
+## Demo
 
-Two beats, in order:
+The demo shows two things live, end to end. First, graph-memory recall working through Claude: a
+real entity mentioned in conversation is picked up by the background memory worker, and a later
+question naming that entity surfaces the connection in a related-topics section of what the model
+actually sees and answers from, not just a claim that memory exists. Second, the online and
+offline toggle: the session starts on Claude, switches to offline mid-conversation, and the agent
+falls back to a local model with web search and translation removed from what it can even call,
+then switches back online with both restored, proving the restriction is real and not cosmetic.
 
-1. Show graph-memory recall working live through Claude: mention a real entity in conversation,
-   let the background worker process it, then ask a follow-up question naming that entity and show
-   the related-topics section appearing in what the model actually sees and responds with.
-2. Show the online/offline toggle live: start online on Claude, switch to `/network offline`
-   mid-session and show the fallback to a local model along with web search and translation
-   disappearing from what the model can call, then switch back online and show both returning.
+## Team
 
-## Team and submission details
-
-Solo build. GitHub repository: this repository, branch `hackathon/tuffy-cli-submission`.
-Devfolio submission to be completed once event registration and tracks are confirmed on the
-platform.
+Solo build. Repository: this repository, branch `hackathon/tuffy-cli-submission`.

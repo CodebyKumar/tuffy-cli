@@ -75,12 +75,15 @@ reasoning — don't stretch the pitch to cover themes that don't fit.
   ran Elastimem's own upstream graph test suite (47/47 passing).
 - [x] Run tuffy-cli's existing test suite against the upgraded dependency; fix any breakage.
   140/140 passed throughout, including after both fixes.
-- [x] Note: this machine's real available RAM (~1.5 GiB of 8 GiB) puts the governor at LITE tier,
-  where `graph_hops = 0` and graph retrieval is *architecturally* off (documented Elastimem
-  degradation behavior, same as episodic at LITE — not a bug). Verification above used
-  `ELASTIMEM_TIER=full` to force the tier. **Confirm the demo/event machine's available RAM
-  crosses Elastimem's STANDARD/FULL threshold before relying on graph context live** — otherwise
-  it will correctly but silently stay empty.
+- [x] Pulled Elastimem's newer upstream commit (`7b56c92`, "Raise LITE tier's episodic/graph floor")
+  and re-pinned/reinstalled. `graph_hops` at LITE is now 1 (was 0) — LITE performs real 1-hop
+  *read* traversal against whatever graph already exists (writes still require STANDARD/FULL, since
+  those need an LLM extraction call). Re-verified directly against this machine's real LITE tier
+  (~2 GiB available RAM, no `ELASTIMEM_TIER` override): seed detection and traversal both succeed
+  against the live database. Rendering is still budget-capped at LITE (~10 tokens by default, 25%
+  of LITE's small episodic share) — confirmed a short single-entity result renders correctly, and a
+  larger multi-entity cluster correctly degrades to empty rather than truncating garbled output.
+  Full tuffy-cli suite (141/141) still passes against the upgraded pin.
 
 ### Claude API integration
 

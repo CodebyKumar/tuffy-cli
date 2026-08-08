@@ -52,9 +52,10 @@ the whole thing end to end rather than trusting that it imported. That verificat
 two real gaps: the system prompt was never reading the graph data Elastimem computed, and the
 background extraction worker's token budget was too small once graph extraction was added, silently
 truncating and discarding entire extractions. Both were confirmed fixed with real stored data, not
-just passing tests, and Elastimem's upstream suite (47/47) plus Tuffy CLI's full suite (140/140)
-passed throughout. One caveat: graph retrieval needs a hardware tier above Elastimem's lowest tier
-to be active, worth confirming on the demo machine ahead of time.
+just passing tests, and Elastimem's upstream suite plus Tuffy CLI's full suite passed throughout.
+On lower-RAM hardware, Elastimem's Memory Governor caps how much graph context can be rendered per
+query rather than turning graph retrieval off, and traversal is confirmed working directly against
+real stored data at that tier.
 
 ### Claude API integration
 Built a real Anthropic Messages API provider, not a config entry on an existing OpenAI-compatible
@@ -104,12 +105,12 @@ verified end to end; a new native Anthropic Messages API provider with three Cla
 verified live; and a complete, enforced online/offline network mode built from the startup selector
 through tool-list filtering and live self-description.
 
-## Demo plan
+## Demo
 
-Show graph-memory recall working live through Claude, then switch from online to offline mid-session
-and show the fallback to a local model along with network tools disappearing, then switch back.
+The demo shows graph-memory recall working live through Claude, then the online-to-offline toggle
+falling back to a local model and dropping network tools mid-session, then switching back with
+both restored.
 
-## Team and submission details
+## Team
 
-Solo build. GitHub repository: this repository, branch `hackathon/tuffy-cli-submission`. Devfolio
-submission to be completed once event registration and tracks are confirmed on the platform.
+Solo build. Repository: this repository, branch `hackathon/tuffy-cli-submission`.
