@@ -96,6 +96,7 @@ def _fake_session(script) -> Session:
     session.pending_image_data_uri = None
     session.captured_images = []
     session.health = TurnHealth()
+    session.voice_mode = False
     session.messages = [session.system_message()]
     return session
 

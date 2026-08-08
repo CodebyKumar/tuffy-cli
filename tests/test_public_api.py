@@ -67,6 +67,7 @@ def _fake_agent_session(script) -> AgentSession:
     session.pending_image_data_uri = None
     session.captured_images = []
     session.health = TurnHealth()
+    session.voice_mode = False
     session.messages = [session.system_message()]
     return AgentSession(session)
 

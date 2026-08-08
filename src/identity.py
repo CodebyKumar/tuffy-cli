@@ -70,13 +70,13 @@ _PROVIDER_LABELS = {
 }
 
 
-def describe(model_card: dict, network_mode: str = "online") -> str:
+def describe(model_card: dict, network_mode: str = "online", voice_mode: bool = False) -> str:
     """One rendered block describing the agent for the system prompt. Reads
     everything from the active model card so this never hardcodes a specific
     model family or backend — swapping models or providers needs no change
-    here. network_mode is passed in explicitly (rather than imported) so the
-    live session's online/offline choice and the model's self-description
-    can never drift apart."""
+    here. network_mode and voice_mode are passed in explicitly (rather than
+    imported) so the live session's actual state and the model's
+    self-description can never drift apart."""
     caps = ", ".join(model_card["capabilities"])
     provider_label = _PROVIDER_LABELS.get(model_card["provider"], model_card["provider"])
     quant = f", {model_card['quantization']} quant" if model_card.get("quantization") not in (None, "none") else ""
@@ -86,11 +86,24 @@ def describe(model_card: dict, network_mode: str = "online") -> str:
         if network_mode == "offline"
         else "internet access available"
     )
+    interaction_note = (
+        "- Interaction mode: voice — the user is speaking to you and your reply will be "
+        "read aloud by text-to-speech. Answer the way a person would on a phone call: "
+        "plain spoken sentences, one thought flowing into the next. Never use markdown, "
+        "bullet points, numbered lists, headers, bold/italic markers, or code blocks — "
+        "none of that can be heard, and a list read aloud sounds robotic. If you'd "
+        "normally give a list, just say the items in a sentence with 'and'/'then' "
+        "instead of dashes or numbers.\n"
+        if voice_mode
+        else "- Interaction mode: text — the user is reading your reply on screen, so normal "
+        "formatting (lists, code blocks, headers) is fine when it helps.\n"
+    )
     return (
         f"- You are {AGENT_NAME}, {AGENT_TAGLINE}.\n"
         f"- Currently running on: {model_card['name']} "
         f"({model_card['family']}{params}{quant}, capabilities: {caps}), {provider_label}.\n"
         f"- Network mode: {network_mode} ({mode_note}).\n"
+        f"{interaction_note}"
         "- This identity is fixed by your configuration, not something you or the user "
         "can 'remember' or change — never store your own name, model, or role as a "
         "fact about the user."

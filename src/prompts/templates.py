@@ -48,7 +48,7 @@ Assistant: <think>now convert/refine with tool B</think>
 Assistant: <final_response><final answer></final_response>"""
 
 
-def self_model(model_card: dict, network_mode: str = "online") -> str:
+def self_model(model_card: dict, network_mode: str = "online", voice_mode: bool = False) -> str:
     """The agent's model of itself: identity (fixed, from src/identity.py),
     plus when 'now' is. Injected every turn so identity questions get real
     answers without the model needing to guess or "remember" who it is."""
@@ -56,7 +56,7 @@ def self_model(model_card: dict, network_mode: str = "online") -> str:
     return (
         "WHO YOU ARE RIGHT NOW\n"
         f"- Current date/time: {now}.\n"
-        f"{identity.describe(model_card, network_mode)}\n"
+        f"{identity.describe(model_card, network_mode, voice_mode)}\n"
         "- Your tools, memory, and past-session summaries are listed below — that IS "
         "what you know and can do; answer questions about yourself from it directly."
     )

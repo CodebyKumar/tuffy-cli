@@ -215,6 +215,10 @@ class Session:
         self.pending_image_data_uri = None
         self.captured_images = []
         self.health = TurnHealth()
+        # Set/cleared by src/voice/voice_cli.py around its loop - lets the
+        # system prompt tell the model its reply will be spoken aloud (see
+        # src/identity.py's describe()) instead of read on screen.
+        self.voice_mode = False
 
         self.messages = [self.system_message()]
 
@@ -236,7 +240,8 @@ class Session:
             "role": "system",
             "content": build_system_prompt(
                 model_card=model_registry.get(self.current_model_id),
-                context_plan=context_plan
+                context_plan=context_plan,
+                voice_mode=self.voice_mode,
             ),
         }
 
@@ -253,7 +258,7 @@ class Session:
         self.agent = new_agent
         memory.attach_llm(self.agent.complete)
         new_card = model_registry.get(model_id)
-        static_tokens = len(build_system_prompt(model_card=new_card)) // 4
+        static_tokens = len(build_system_prompt(model_card=new_card, voice_mode=self.voice_mode)) // 4
         memory.reconfigure_for_model(new_card, static_prompt_tokens=static_tokens)
         old_model_id = self.current_model_id
         self.current_model_id = model_id

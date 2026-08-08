@@ -33,14 +33,17 @@ def load_preset(name: str = None) -> str:
     return presets[preset_name]["system_prompt"]
 
 
-def build_system_prompt(preset_name: str = None, model_card: dict = None, context_plan = None) -> str:
+def build_system_prompt(preset_name: str = None, model_card: dict = None, context_plan = None, voice_mode: bool = False) -> str:
     """Renders a named personas.yaml preset plus the agent's self-model and
     the current runtime context (tool signatures, memory, past sessions,
-    lessons, protocol examples) into the full system prompt."""
+    lessons, protocol examples) into the full system prompt. voice_mode is
+    passed in explicitly by the caller (see Session.system_message) rather
+    than read from global state, since it's per-session, not process-wide
+    like network_mode."""
     mode = netmode.get_mode()
     sections = [load_preset(preset_name)]
     if model_card:
-        sections.append(templates.self_model(model_card, mode))
+        sections.append(templates.self_model(model_card, mode, voice_mode))
     exclude = OFFLINE_UNAVAILABLE_TOOLS if mode == "offline" else frozenset()
     sections.append(templates.runtime_context(
         tool_lines=registry.tool_lines(exclude_names=exclude),
