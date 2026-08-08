@@ -8,10 +8,10 @@ Branch: `hackathon/tuffy-cli-submission`
 Building under **Build the *Next* Audacious**: **Next**, a genuinely new capability rather than an
 incremental feature, and **Audacious**, a bold architectural bet backed by a real, working proof,
 not a slide. Primary angle: **next frontier capability**. Elastimem is a self-built agent memory
-framework: temporally-versioned facts, hybrid recall, a background consolidation worker, and a
-hardware-aware Memory Governor that scales the whole system to the machine it's running on, not a
+framework, built as layers: temporally-versioned facts, hybrid recall, a background consolidation
+worker, and a graph layer, all scaled by a hardware-aware Memory Governor across three tiers, not a
 repackaging of vector-database-plus-chatbot memory. This event is a focused proof that the whole
-framework works end to end through Claude, including its newest piece, the graph layer. Secondary
+layered framework works end to end through Claude, including its newest layer, the graph. Secondary
 angle: **infrastructure everyone else will build on**. Elastimem is infrastructure other products
 already build on, not code embedded only in this one.
 
@@ -31,25 +31,36 @@ llamacpp, voice-ai
 Typical agent memory is a vector database bolted onto a chatbot: no sense of time, no sense of
 relationships between facts, and no graceful behavior on weak hardware or no network. Tuffy CLI's
 bet is that memory deserves its own architecture, and that "local-first" should be provable, not
-just claimed. Elastimem is that architecture: versioned facts, hybrid recall, a background
-consolidation worker, and a Memory Governor that scales the whole system to the available hardware.
-This event proved that whole framework works end to end through a real model, including its newest
-piece, the graph layer, and proved local-first and Claude-is-core can both be true at once.
+just claimed. Elastimem is that architecture, built as layers: versioned facts, hybrid recall, a
+background consolidation worker, and, its newest layer, a graph, all scaled by a Memory Governor
+across three hardware tiers. This event proved that whole layered framework works end to end
+through a real model, and proved local-first and Claude-is-core can both be true at once.
 
 ## How you are solving it?
 
-A terminal AI agent with a ReAct-style tool-calling loop that works identically across model
-providers, a tool registry plus skills and MCP support, voice mode, and Elastimem-backed persistent
-memory (versioned facts, hybrid recall, background consolidation, hardware-aware budgets, and a
-relationship graph), switchable between a local model and Claude live.
+**Elastimem is the key solution here**: a self-built memory framework for local AI agents, backed
+entirely by one embedded SQLite database, not a separate vector database or hosted service, built
+as four layers: versioned facts as plain SQLite rows (corrections version, never overwrite),
+SQLite's own FTS5 full-text search plus semantic/vector recall, a background consolidation worker
+off the reply path, and a knowledge graph via multi-hop SQL traversal against that same file. A
+Memory Governor scales all four across three hardware tiers: **LITE** (no LLM/embedder call ever,
+keyword-only recall, read-only 1-hop graph traversal), **STANDARD** (batched extraction, 1-hop
+graph writes, dedupe consolidation), and **FULL** (per-turn extraction, 2-hop graph with
+clustering, full LLM-assisted consolidation) — one architecture that degrades predictably rather
+than three separate code paths.
+
+Tuffy CLI is the terminal AI agent built around Elastimem: a ReAct-style tool-calling loop that
+works identically across model providers, a tool registry plus skills and MCP support, and voice
+mode, switchable between a local model and Claude live.
 
 Built during this event:
 
 - Brought Tuffy CLI current with Elastimem's full feature set including the graph layer, and
   verified the whole thing end to end rather than trusting that it imported, fixing two real gaps
   (a prompt template that never read the graph data, and a token budget that silently truncated
-  graph extractions), and later pulled a further upstream fix that raises the graph floor on
-  low-RAM hardware.
+  graph extractions), and later pulled a further upstream fix that raises LITE tier's graph floor
+  from no traversal to real 1-hop reads, re-verified directly against this machine's real LITE
+  tier.
 - Built a native Anthropic Messages API provider so Claude drives the agent loop and memory pipeline
   as a first-class model, verified live against the real API including a genuine bug only live
   testing caught.
@@ -58,10 +69,17 @@ Built during this event:
 - Added Maya Research's cloud text-to-speech as the online voice engine alongside the existing
   local Whisper/Piper path offline, with the model's own reply style aware of which one is active.
 
-Existing before this event: Tuffy CLI itself (local/API model switching, tool registry, skills and
-MCP client, voice mode with local Whisper/Piper, an earlier Elastimem integration without the graph
-layer). Elastimem itself, including its graph layer, is a separate standalone project that also
-predates the event and already backs more than one product.
+Existing before this event (not built at this hackathon):
+
+- Tuffy CLI's core: the tool-calling loop, local model loading, the OpenAI-compatible API provider,
+  the tool registry, skills, and the MCP client.
+- Voice mode's local path: Whisper STT and Piper TTS, offline.
+- An earlier Elastimem integration (facts, episodic recall, lessons) without the graph layer,
+  without online/offline mode, without the Claude provider, and without Maya TTS — all four new
+  this event.
+- Elastimem itself, including its graph layer: a separate standalone project that predates the
+  event and already backs more than one product. New this event is bringing Tuffy CLI current with
+  it and verifying it end to end, not writing Elastimem's own graph-layer code.
 
 ## How Did You Use Claude?
 
