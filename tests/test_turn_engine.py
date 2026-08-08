@@ -8,6 +8,7 @@ arbitrary-exception tool that must NOT crash the generator)."""
 
 import pytest
 
+from src import network_mode
 from src.engine import tool_dispatch, turn_engine
 from src.engine.errors import OutOfMemoryError
 from src.engine.events import AnswerStart, Done, Failed, Status, Thought, Token, ToolCall, ToolResult
@@ -374,7 +375,11 @@ class TestRefusalWithoutToolAttempt:
 
 
 class TestForeignScript:
-    def test_unsourced_foreign_script_redirects_to_translate(self, clean_registry):
+    def test_unsourced_foreign_script_redirects_to_translate_offline(self, clean_registry, monkeypatch):
+        # This guard exists for the small local model's real failure mode
+        # (see stream_parser.py) - offline always means a local model (see
+        # main.py), so that's the condition under which it should fire.
+        monkeypatch.setattr(network_mode, "_current_mode", "offline")
         script = [
             "Hello\nこんにちは friend",
             "<think>ok</think>Hello, friend!",
@@ -384,6 +389,18 @@ class TestForeignScript:
         assert done[0].full_text == "Hello, friend!"
         translate_prompts = [m for m in messages if "translate" in m.get("content", "")]
         assert translate_prompts
+
+    def test_unsourced_foreign_script_trusted_online(self, clean_registry, monkeypatch):
+        # Online may mean a genuinely capable API model (Claude, etc.) that
+        # writes non-Latin script correctly - the guard should be lifted,
+        # not force every foreign-language reply through translate.
+        monkeypatch.setattr(network_mode, "_current_mode", "online")
+        script = ["<think>ok</think>こんにちは、元気ですか?"]
+        events, messages = run(script)
+        done = only(events, Done)
+        assert done[0].full_text == "こんにちは、元気ですか?"
+        translate_prompts = [m for m in messages if "translate" in m.get("content", "")]
+        assert not translate_prompts
 
 
 class TestHopBudget:

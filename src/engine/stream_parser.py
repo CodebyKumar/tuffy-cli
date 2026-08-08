@@ -108,7 +108,14 @@ class StreamParser:
     Call `finish()` once the underlying stream ends to flush anything still
     held back and get the final ParseResult."""
 
-    def __init__(self, sourced_text: str = ""):
+    def __init__(self, sourced_text: str = "", trust_foreign_script: bool = False):
+        # trust_foreign_script is True for capable API models (Claude, etc.)
+        # that CAN write non-Latin script correctly - the suppression below
+        # exists for the small local model's real failure mode, not theirs.
+        # See src/engine/turn_engine.py, which sets this from live network
+        # mode: online (an API model may be driving) trusts it, offline
+        # (always a local model - see main.py) keeps the guard on.
+        self._trust_foreign_script = trust_foreign_script
         self._sourced_text = sourced_text
         self._pending = ""
         self._in_think = False
@@ -123,6 +130,8 @@ class StreamParser:
         self._answer_start_emitted = False
 
     def _unsourced_foreign(self, text: str) -> bool:
+        if self._trust_foreign_script:
+            return False
         chars = set(_FOREIGN_SCRIPT_PATTERN.findall(text))
         return any(c not in self._sourced_text for c in chars)
 

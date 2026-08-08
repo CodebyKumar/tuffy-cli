@@ -24,6 +24,7 @@ not be silently swallowed)."""
 import re
 
 from src.memory import add_lesson
+from src import network_mode as netmode
 from src.engine.errors import ContextOverflowError, OutOfMemoryError, ToolExecutionError
 from src.engine.events import Done, Failed, Status, ToolResult
 from src.engine.stream_parser import StreamParser
@@ -61,8 +62,15 @@ def _stream_one_completion(provider, sampling_params, messages, sourced_text="")
     """Drives one completion through the StreamParser. Yields events live;
     returns the final ParseResult as the return value (still consumed via
     `yield from` at exactly one call site — run_turn below — kept private to
-    this module rather than threaded through multiple frames)."""
-    parser = StreamParser(sourced_text=sourced_text)
+    this module rather than threaded through multiple frames).
+
+    Foreign-script suppression (see StreamParser) is only meaningful for the
+    small local model it was built for — offline always means a local model
+    (see main.py), so it stays guarded there; online may mean a genuinely
+    capable API model (Claude, etc.) that writes non-Latin script correctly,
+    so the guard is lifted rather than forcing every foreign-language reply
+    through the translate tool regardless of whether the model needs it."""
+    parser = StreamParser(sourced_text=sourced_text, trust_foreign_script=not netmode.is_offline())
     stream = provider.stream_completion(messages, **sampling_params)
     for chunk in stream:
         choices = chunk.get("choices")
