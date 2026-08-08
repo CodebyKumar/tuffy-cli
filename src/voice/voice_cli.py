@@ -6,6 +6,8 @@ and text-to-speech feedback.
 
 import sys
 import re
+import select
+import threading
 from typing import Iterator
 
 from src.cli.session import Session
@@ -13,9 +15,10 @@ from src.cli.commands import handle_command
 from src.cli.turn import run_turn
 from src.cli.display import C_DIM, C_USER, C_RESET, C_AI, C_WARN
 
+from src import network_mode as netmode
 from src.voice.audio import AudioInterface
 from src.voice.stt import WhisperSTT
-from src.voice.tts import PiperTTS
+from src.voice.tts_factory import get_tts_engine
 
 
 def clean_text_for_speech(text: str) -> str:
@@ -52,13 +55,20 @@ def _get_last_assistant_reply(session: Session) -> str:
 
 def start_voice_session(session: Session) -> None:
     """Starts the interactive voice-based conversation loop."""
-    print(f"\n{C_DIM}Loading voice modules (Whisper STT & Piper TTS)...{C_RESET}")
-    
+    # Labels the engine that get_tts_engine() is about to try first - offline
+    # always means Piper, online means Maya (which may still fall back to
+    # Piper if unreachable; the "loaded (...)" line below reports what
+    # actually ended up active either way).
+    _tts_label = "Piper TTS" if netmode.is_offline() else "Maya TTS"
+    print(f"\n{C_DIM}Loading voice modules (Whisper STT & {_tts_label})...{C_RESET}")
+
     stt = None
     try:
         try:
             stt = WhisperSTT()
-            tts = PiperTTS()
+            # Picks Maya Research's cloud TTS while online, local Piper TTS
+            # while offline (or if Maya's unavailable) - see tts_factory.py.
+            tts = get_tts_engine()
             audio = AudioInterface()
         except Exception as e:
             print(f"\n{C_WARN}Error initializing voice components: {e}{C_RESET}")
@@ -66,7 +76,13 @@ def start_voice_session(session: Session) -> None:
             print("Falling back to standard text-only mode.")
             return
 
-        print(f"{C_DIM}Voice components loaded. Ready!{C_RESET}")
+        # Tells the system prompt this reply will be spoken aloud, not read
+        # on screen (see src/identity.py's describe()) - reset in the
+        # finally block below on every way this function can exit, so a
+        # later text-mode turn never inherits voice-mode phrasing.
+        session.voice_mode = True
+
+        print(f"{C_DIM}Voice components loaded ({tts.__class__.__name__}). Ready!{C_RESET}")
         print(f"{C_DIM}Press [Enter] on an empty line to speak, or type commands directly.{C_RESET}\n")
 
         while True:
@@ -78,6 +94,25 @@ def start_voice_session(session: Session) -> None:
                 session.end()
                 print(f"{C_DIM}Goodbye!{C_RESET}")
                 return "exit"
+
+            # A pasted block often carries its own trailing newline (or is
+            # multiple lines), and input() only ever returns the first line
+            # of it - the rest is left sitting in the stdin buffer. Left
+            # there, the NEXT loop iteration's input() call consumes it
+            # instantly as if Enter had been pressed again with nothing
+            # typed, which falls straight into the "empty Enter -> start
+            # recording" branch below and produces a blank recording
+            # instead of ever seeing the pasted text. Drain whatever's
+            # already buffered right now so only a real keypress can ever
+            # trigger the next prompt. select() on stdin is POSIX-only
+            # (matches the same guard already used below for the
+            # speaking-interrupt check) - Windows just skips the drain.
+            try:
+                while select.select([sys.stdin], [], [], 0)[0]:
+                    if not sys.stdin.readline():
+                        break
+            except Exception:
+                pass
 
             stripped = user_input.strip()
 
@@ -106,6 +141,12 @@ def start_voice_session(session: Session) -> None:
                         print(f"{C_DIM}Goodbye!{C_RESET}")
                         return "exit"
                     if result == "handled":
+                        if cmd_lower == "/network" or cmd_lower.startswith("/network "):
+                            # Mode may have just flipped - re-resolve so a
+                            # live Maya session doesn't keep calling the
+                            # network after '/network offline', and vice
+                            # versa (see tts_factory.py).
+                            tts = get_tts_engine()
                         continue
                     print(f"{C_DIM}Unknown command: {stripped}. Type /help for a list.{C_RESET}\n")
                     continue
@@ -155,10 +196,7 @@ def start_voice_session(session: Session) -> None:
             cleaned_reply = clean_text_for_speech(reply)
             if cleaned_reply:
                 print(f"{C_DIM}Speaking... (Press [Enter] to stop){C_RESET}", end="", flush=True)
-                
-                import threading
-                import select
-                
+
                 stop_event = threading.Event()
                 
                 def play_target():
@@ -194,6 +232,7 @@ def start_voice_session(session: Session) -> None:
                 else:
                     print("\r" + " " * 45 + "\r", end="", flush=True)
     finally:
+        session.voice_mode = False
         if stt is not None:
             from src.voice.stt import suppress_stdout_stderr
             with suppress_stdout_stderr():
