@@ -28,7 +28,14 @@ C_RESET = "\033[0m"
 CLEAR_LINE = "\r\033[K"
 _ANSI_RE = re.compile(r"\033\[[0-9;]*m")
 
-_BANNER = f"{C_SUCCESS}{C_BOLD}▸ Tuffy{C_RESET}"
+_BANNER = f"""{C_AI}{C_BOLD}
+ ████████╗██╗   ██╗███████╗███████╗██╗   ██╗
+ ╚══██╔══╝██║   ██║██╔════╝██╔════╝╚██╗ ██╔╝
+    ██║   ██║   ██║█████╗  █████╗   ╚████╔╝
+    ██║   ██║   ██║██╔══╝  ██╔══╝    ╚██╔╝
+    ██║   ╚██████╔╝██║     ██║        ██║
+    ╚═╝    ╚═════╝ ╚═╝     ╚═╝        ╚═╝
+{C_RESET}{C_DIM}    A memory framework built for local AI agents{C_RESET}"""
 
 
 def print_logo():
