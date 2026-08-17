@@ -149,16 +149,17 @@ def run_turn(session: Session, user_input: str) -> bool:
         renderer.finish()
 
     if outcome_failed is not None:
+        # Printed through the renderer's own prefix rather than after a bare
+        # "AI ❯" line of its own: one turn gets exactly one "AI ❯", the same
+        # way a successful turn does, so the transcript stays a clean
+        # You/AI alternation even when the turn failed.
+        renderer.print_under_prefix(_failure_message(outcome_failed))
+        if outcome_failed.kind != "empty" and session.health.should_nudge():
+            print(
+                f"{C_DIM}[{session.health.consecutive_failures()} failed turns in a row on "
+                f"this model — try /models to switch, or /status for details.]{C_RESET}"
+            )
         print()
-        if outcome_failed.kind == "empty":
-            print(f"{C_DIM}[No response generated — turn discarded, try again]{C_RESET}\n")
-        else:
-            _report_failure(outcome_failed)
-            if session.health.should_nudge():
-                print(
-                    f"{C_DIM}[{session.health.consecutive_failures()} failed turns in a row on "
-                    f"this model — try /models to switch, or /status for details.]{C_RESET}\n"
-                )
         return False
 
     print("\n")
@@ -177,24 +178,27 @@ def _force_trim(messages: list, keep_last_n_turns: int) -> list:
     return trim_history(messages, plan)
 
 
-def _report_failure(failure: Failed):
+def _failure_message(failure: Failed) -> str:
+    """The one line shown in place of an answer when a turn ends in Failed.
+    Returns it instead of printing it so the caller can put it under the
+    turn's existing "AI ❯" prefix; the OOM branch's memory-pressure report is
+    a real side effect of *observing* the failure, so it stays here."""
     if failure.kind == "oom":
         memory.mem.report_pressure()
-        print(
+        return (
             f"{C_DIM}[Generation failed: {failure.message}. The machine is likely low on "
-            f"memory — close some apps and try again.]{C_RESET}\n"
+            f"memory — close some apps and try again.]{C_RESET}"
         )
-    elif failure.kind == "context_overflow":
-        print(
+    if failure.kind == "context_overflow":
+        return (
             f"{C_DIM}[Generation failed: the conversation grew too long for this model's "
-            f"context window. Trimming older history — try again.]{C_RESET}\n"
+            f"context window. Trimming older history — try again.]{C_RESET}"
         )
-    elif failure.kind == "provider":
-        print(f"{C_DIM}[Generation failed: {failure.message}]{C_RESET}\n")
-    elif failure.kind == "interrupted":
-        print(f"{C_DIM}[{failure.message}]{C_RESET}\n")
-    else:
-        print(f"{C_DIM}[Generation failed: {failure.message}]{C_RESET}\n")
+    if failure.kind == "empty":
+        return f"{C_DIM}[No response generated — turn discarded, try again]{C_RESET}"
+    if failure.kind == "interrupted":
+        return f"{C_DIM}[{failure.message}]{C_RESET}"
+    return f"{C_DIM}[Generation failed: {failure.message}]{C_RESET}"
 
 
 class _TurnRenderer:
@@ -286,4 +290,19 @@ class _TurnRenderer:
         # final newline/error message itself once the loop ends.
 
     def finish(self):
-        self.spinner.stop()
+        # show_prompt=False: the spinner used to leave a trailing "AI ❯ " of
+        # its own here, which on a failed turn (the only case where the
+        # spinner is still running at the end) produced an empty "AI ❯" line
+        # followed by the error on the next line — two prefixes for one turn.
+        # print_under_prefix below prints that prefix instead, and only when
+        # this turn hasn't already printed one.
+        self.spinner.stop(show_prompt=False)
+
+    def print_under_prefix(self, text: str):
+        """Prints a trailing line (a failure notice) as part of this turn's
+        answer block: reuses the turn's existing "AI ❯" prefix if trace lines
+        or answer tokens already printed one, otherwise prints it now."""
+        if self._answer_started or self._prompt_printed:
+            print()
+        self._print_prompt_prefix()
+        print(text, flush=True)

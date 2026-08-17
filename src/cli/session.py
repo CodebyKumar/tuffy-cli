@@ -68,28 +68,15 @@ class TurnHealth:
 _MODEL_SWITCH_TAG = "[Model switched from "
 
 
-def _limits_line(model_card: dict) -> str:
-    parts = []
-    if model_card.get("context_length"):
-        parts.append(f"context {model_card['context_length']:,} tok")
-    limits = model_card.get("rate_limits") or {}
-    if limits:
-        parts.append(f"{limits['requests_per_minute']} req/min")
-        parts.append(f"{limits['requests_per_day']:,} req/day")
-        parts.append(f"{limits['tokens_per_minute']:,} tok/min")
-        parts.append(f"{limits['tokens_per_day']:,} tok/day")
-    return " | ".join(parts)
-
-
 def load_agent(model_id: str) -> ModelAgent:
     model_card = model_registry.get(model_id)
     print(f"{C_DIM}Loading model '{model_id}'...{C_RESET}")
     agent = ModelAgent(model_card)
-    vision = "vision on" if agent.supports_vision else "text only"
-    print(f"{C_DIM}Ready: {model_card['name']} ({vision}){C_RESET}")
-    limits_line = _limits_line(model_card)
-    if limits_line:
-        print(f"{C_DIM}{limits_line}{C_RESET}")
+    # No "Ready: <model> (vision on)" line here: at startup main.py prints the
+    # session block (display.print_session_info) with the model, vision,
+    # context and limits in it, and on a mid-session switch commands.py prints
+    # "Switched to model '<id>'." Either way this line only repeated one of
+    # them.
     if agent.vision_disabled_reason:
         print(f"{C_WARN}[Vision disabled] {agent.vision_disabled_reason}{C_RESET}")
     return agent

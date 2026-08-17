@@ -30,7 +30,7 @@ if "ELASTIMEM_TIER" not in os.environ:
 
 from src.models import DEFAULT_MODEL, FALLBACK_MODEL
 from src.models.registry import registry as model_registry
-from src.settings import get_default_model, get_network_mode, set_network_mode
+from src.settings import get_default_model, get_network_mode
 from src import network_mode as netmode
 from src.skills.loader import discover_skills, mcp_configs_from_skills
 from src.tools.mcp_client import connect_mcp_servers
@@ -39,7 +39,7 @@ import src.memory  # noqa: F401 - registers the 'remember' tool
 import src.skills  # noqa: F401 - registers the read_skill tool
 
 from src.cli.session import Session
-from src.cli.commands import handle_command
+from src.cli.commands import apply_network_mode, handle_command
 from src.cli.turn import run_turn
 from src.cli.display import print_logo, print_session_info, select_one, C_DIM, C_USER, C_RESET
 
@@ -56,9 +56,17 @@ def _prompt_network_mode() -> str:
         print()
         mode = last_choice
 
-    netmode.set_mode(mode)
-    set_network_mode(mode)
-    print(f"{C_DIM}Starting in {mode} mode.{C_RESET}\n")
+    # The chosen mode is not announced here - it is the first row of the
+    # session block printed once the model is up (print_session_info), so the
+    # startup output is one block instead of a sentence, a gap, and a block.
+    # The same helper '/network <mode>' and an API-model switch both go
+    # through (src/cli/commands.apply_network_mode), so startup can't drift
+    # from mid-session switching: it sets the live mode, persists it, and
+    # applies the mode's rules to memory's embedder - which means loading it
+    # (downloading once, if online) HERE rather than lazily inside the first
+    # turn, where the download used to land mid-answer with its progress bars
+    # fighting the spinner for the same terminal rows. See src/embedder.py.
+    apply_network_mode(mode)
     return mode
 
 
@@ -130,8 +138,7 @@ def main():
         start_voice_session(session)
         return
 
-    model_name = model_card["name"]
-    print_session_info(model_name, session.agent.supports_vision)
+    print_session_info(model_card, session.agent.supports_vision, netmode.get_mode())
 
     while True:
         try:
