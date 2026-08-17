@@ -215,6 +215,22 @@ real `context_length` instead of staying pinned to the import-time default; `cle
 (behind `/purge`) archives the DB file and re-attaches the LLM and budgets to a fresh store. See
 [data/README.md](data/README.md) for the memory-tier/governor details.
 
+Semantic recall uses Elastimem's built-in embedder (a small ONNX sentence model), which the
+library loads lazily on the first embedding call — in Tuffy, the retrieval at the top of turn
+one. `src/embedder.py` moves that load to startup instead: it pins the model cache to a durable
+location, silences the downloader's own console output (it would otherwise write into the same
+terminal rows the turn renderer owns), announces the one-time first-run download as a startup
+line rather than mid-answer, and blocks the download entirely in offline mode, where retrieval
+falls back to SQLite FTS5 keyword search.
+
+**Network mode** (`src/network_mode.py`) — one process-wide online/offline value, chosen at
+startup and switchable with `/network`. Four subsystems read it: the model registry path (offline
+permits `llama_cpp` models only), the prompt builder and research tools (`web_search`/`translate`
+are hidden and refused offline), memory's embedder (downloads gated), and voice (local vs hosted
+TTS). It is changed only through `apply_network_mode()` in `src/cli/commands.py`, which keeps the
+live value, the persisted setting, and the embedder policy in step — including when a model
+switch implies the mode, since asking for an API model is asking to be online.
+
 **Identity** (`src/identity.py`) — the opposite of memory: fixed, code-owned, rendered fresh
 into every system prompt from the *currently active* model card (so it's always accurate after
 a `/models` switch), and structurally incapable of being written by the reflection pass.
@@ -260,6 +276,7 @@ src/
     errors.py                  OutOfMemoryError, ToolExecutionError
   identity.py             Fixed self-model — §2.2
   memory.py              Elastimem adapter: learned long-term memory — §2.2
+  embedder.py            Startup prewarm + cache/offline policy for memory's embedding model
   settings.py            Persisted user settings (.tuffy/settings.json) — default model id
   vision.py               Image encoding + the IMAGE_SENTINEL hand-off protocol
   voice/                 Voice CLI layer (assets, audio, stt, tts, voice_cli) — §2.3

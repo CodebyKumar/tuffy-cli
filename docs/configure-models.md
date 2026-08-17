@@ -99,7 +99,9 @@ Rate limits, network errors, bad keys, and timeouts from an API-provider model s
 `ProviderError` (see [src/llm/base.py](../src/llm/base.py)), which the CLI's turn loop catches
 the same way it handles a local out-of-memory decode failure: the failed turn is dropped, a
 one-line `[Generation failed: ...]` message is printed, and the session stays alive — no crash,
-no lost history from earlier turns. Just retry or switch models with `/models <id>`.
+no lost history from earlier turns. Just retry, or open the `/models` picker and choose another
+model. A 401 means the key is present but rejected (expired, revoked, wrong project) — `/network
+info` shows whether a key was found at all, but only a real request can tell you it is valid.
 
 ## Inspecting a model card
 

@@ -4,6 +4,8 @@ Tuffy is a direct, capable personal AI agent. It can run fully offline on local 
 or switch to any OpenAI-compatible API model — same tools, same chat loop, same `/models`
 command either way.
 
+**Demo**: [walkthrough video](https://youtu.be/k7OaUmzACUY) (screenshots in [demo/](demo/))
+
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design rationale, [src/README.md](src/README.md)
 for a map of every package, and [docs/](docs/) for step-by-step configuration guides (models,
 MCP servers, skills, tools). Most folders below have their own README with more detail.
@@ -13,8 +15,8 @@ MCP servers, skills, tools). Most folders below have their own README with more 
 ## Features
 
 - **Local or API models**: Run fully offline on local model weights, or switch to any
-  OpenAI-wire-format API model with `/models <id>` — the model registry and chat loop treat both
-  the same way. See [docs/configure-models.md](docs/configure-models.md).
+  OpenAI-wire-format API model from the `/models` picker — the model registry and chat loop treat
+  both the same way. See [docs/configure-models.md](docs/configure-models.md).
 - **Grouped tools**: Tools are organized by domain — Editing & Files, Coding & Execution,
   Research & Lookup, System, Memory — shown with headers in `/tools` and the system prompt.
 - **Coding & editing**: `edit_file` for targeted changes (not just whole-file overwrites) and
@@ -26,45 +28,64 @@ MCP servers, skills, tools). Most folders below have their own README with more 
 - **MCP client**: connect any MCP server (filesystem, GitHub, browser, etc.) by listing it in
   `.tuffy/mcp.json` — its tools show up alongside Tuffy's native ones automatically. See `/mcp`
   and [docs/configure-mcp.md](docs/configure-mcp.md).
-- **Categorized CLI**: `/help` groups commands by what they do (Chat, Inspect, Models, Session)
-  instead of one flat list; `/status` shows the active model and session state at a glance.
+- **Categorized CLI**: `/help` groups commands by what they act on (Chat, Models, Network,
+  Memory, Inspect, Session) instead of one flat list; every command prints through the same
+  layout helpers, so padding and color mean the same thing across all of them. `/status` and
+  `/network info` show session and connectivity state at a glance.
+- **Online / offline modes**: chosen at startup and switchable with `/network`. Offline keeps the
+  session on local weights, hides the network-dependent tools, and blocks the memory embedder's
+  download; picking an API model switches the session online for you. `/network info` prints
+  everything the mode currently controls.
 - **Clean chat with live traces**: colored step-by-step traces show thoughts, tool calls, and
   responses as they happen, with an animated status spinner while the agent works.
 - **Voice Interactive Mode**: Run the CLI in full voice mode using local Whisper STT (Speech-to-Text) and Piper TTS (Text-to-Speech) for hands-free spoken conversations.
-- **Elastimem-backed memory**: a SQLite-backed store with facts, episodic recall, session
-  summaries, and lessons learned, extracted by a background worker gated to stay off the
-  foreground reply path. See [data/README.md](data/README.md).
+- **Long-term memory**: a SQLite-backed store (via the external Elastimem library) with facts,
+  episodic recall, session summaries, and lessons learned, extracted by a background worker gated
+  to stay off the foreground reply path. Semantic recall runs on a small local embedding model
+  fetched once on first online run (~67MB, cached under `~/.cache/tuffy/fastembed`); offline with
+  nothing cached, retrieval falls back to keyword search. See [data/README.md](data/README.md).
 
 ---
 
 ## Available Commands
 
-Run `/help` inside Tuffy for the full categorized list, or see
-[docs/cli-reference.md](docs/cli-reference.md) for the same list with more detail. Highlights:
+Run `/help` inside Tuffy for the categorized list, or see
+[docs/cli-reference.md](docs/cli-reference.md) for the same commands with full detail.
 
 **Chat**
 - `/new` - Start a fresh conversation, keeping long-term memory intact.
 - `/clear` - Reset the conversation history (long-term memory is untouched — same as `/new`).
-- `/purge` - Wipe long-term memory: archives the memory database and starts a fresh one.
 - `/image <path>` - Attach an image file to your next message (requires a vision model).
+- `/mode [text|voice]` - View or switch interaction mode (text vs voice).
 
-**Inspect**
+**Models**
+- `/models` - Arrow-key picker: every model on one row (id, name, provider, capabilities); Enter
+  loads the highlighted one. Replaces having to type an id.
+- `/models default` - Same picker, and the choice is remembered as the startup default.
+- `/models info` - Same picker, then print that model's full card (context length, license,
+  endpoint, API-key state, rate limits).
+
+**Network**
+- `/network [online|offline]` - Show or switch network mode. Offline restricts the session to
+  local models, hides the web tools, and blocks the memory embedder's download.
+- `/network info` - One report covering everything the mode controls: models and credentials,
+  hidden tools, the memory embedder's state and cache path, and the voice engine.
+
+**Memory**
 - `/memory` - Show a summary of long-term memory (facts about you, recent sessions, lessons learned).
 - `/memory search <query>` - Search past conversations and stored facts.
+- `/memory facts <key>` - Full version history of one fact key.
+- `/memory forget <key>` - Forget one fact key (a tombstone, not a hard delete).
+- `/purge` - Wipe long-term memory: archives the memory database and starts a fresh one.
+
+**Inspect**
+- `/status` - Active model, vision support, turn count, estimated context usage, turn health, rate limits.
 - `/tools` - List all tools the agent can call, grouped by domain.
 - `/skills` - List installed skills (drop new ones in `./.tuffy/skills/<name>/`).
 - `/mcp` - List connected MCP servers and the tools they registered.
 - `/mcp add <github-url>` / `/mcp remove <name>` - Add or remove an MCP server without hand-editing config.
-- `/status` - Show the active model, vision support, turn count, estimated context usage, and rate limits (API models).
-
-**Models**
-- `/models` - List available models (local and API) and show which one is active.
-- `/models switch <id>` - Switch to a different model (local or API), unloading the current one. `/models <id>` also works as shorthand.
-- `/models default <id>` - Switch to a model and persist it as the startup default.
-- `/models info <id>` - Show a model's full model card, including provider/API details.
 
 **Session**
-- `/mode [text|voice]` - View or switch interaction mode (text vs voice).
 - `/help` - Show the full command list.
 - `/exit` or `/quit` - Save session memory and close the program.
 
@@ -94,7 +115,8 @@ Tuffy ships with no model registered by default — you choose what runs it. Reg
 model (place its weight file under `src/models/weights/`) in
 [src/models/configs/local.py](src/models/configs/local.py), or an API-provider model in
 [src/models/configs/api.py](src/models/configs/api.py), then set it as `DEFAULT_MODEL` (in
-[src/models/__init__.py](src/models/__init__.py)) or switch to it at runtime with `/models <id>`.
+[src/models/__init__.py](src/models/__init__.py)) or switch to it at runtime from the `/models`
+picker.
 For API models, put the provider's API key in `.env` at the repo root (e.g.
 `GROQ_API_KEY=...`) — the API provider reads it from there automatically if it's not already
 exported in your shell, no manual `export` needed. Full walkthrough (including rate-limit
@@ -189,6 +211,8 @@ src/
   engine/               Provider-agnostic ReAct tool-calling loop (turn_engine, stream_parser, tool_dispatch)
   identity.py           Fixed self-model (name, capabilities) — never LLM-written
   memory.py             Elastimem-backed long-term memory (facts/episodic/lessons) + the `remember`/`recall` tools
+  embedder.py           First-run setup for memory's semantic-recall embedding model (cache location, startup prewarm, offline gate)
+  network_mode.py       Live online/offline mode for the process (read by models, tools, memory, voice)
   settings.py           Persisted user settings (.tuffy/settings.json) — default model id
   vision.py           Image encoding + IMAGE_SENTINEL protocol for vision tool results
   voice/              Local Speech-to-Text (Whisper) and Text-to-Speech (Piper) wrappers + interactive audio loop; weights/ holds gitignored voice model weight files
