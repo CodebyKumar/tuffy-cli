@@ -1,6 +1,6 @@
 # src/models/
 
-The model registry: every local gguf model Tuffy can load, switched between at runtime with `/models <id>` in the CLI. Mirrors how [src/tools/](../tools/) registers tools.
+The model registry: every local gguf model Tuffy can load, switched between at runtime from the `/models` picker in the CLI. Mirrors how [src/tools/](../tools/) registers tools.
 
 - [registry.py](registry.py) - `ModelRegistry` class, `register()` bookkeeping, and the full default parameter tables (`LOAD_PARAM_DEFAULTS`, `SAMPLING_PARAM_DEFAULTS`) covering every keyword argument `llama_cpp.Llama.__init__` and `create_chat_completion` accept.
 - [__init__.py](__init__.py) - where models actually get registered via `registry.register(...)`. This is the only file you edit to add a model.
@@ -17,6 +17,6 @@ The model registry: every local gguf model Tuffy can load, switched between at r
    - `mmproj_path` (pointing at the file from step 3), if applicable
    - the rest of the model card: `context_length`, `parameters`, `license`, `source`, `description`
    - `load_params`/`sampling_params` overrides for anything that shouldn't use the library default (see `LOAD_PARAM_DEFAULTS`/`SAMPLING_PARAM_DEFAULTS` in registry.py for the full list of tunables, e.g. `n_ctx`, `n_gpu_layers`, `temperature`, `repeat_penalty`)
-5. Run the app and check `/models` lists it, then `/models <id>` to switch and load it.
+5. Run the app, open `/models`, and check the new row appears — arrow to it and press Enter to load it.
 
 No other file needs to change — `/models` in [main.py](../../main.py) reads the registry directly.

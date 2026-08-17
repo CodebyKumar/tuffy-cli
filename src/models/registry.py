@@ -135,8 +135,9 @@ class ModelRegistry:
         the switch logic in main.py never branch on this; only the src/llm/
         adapter picked by 'provider' cares which fields it reads.
 
-        model_id: unique key used with /models <id>, e.g. 'qwen3vl-2b-instruct-q4km'
-            or 'llama-3.3-70b-groq'. Kept fully qualified (family + size + variant +
+        model_id: unique key shown in the /models picker (and accepted directly as
+            '/models <id>'), e.g. 'qwen3vl-2b-instruct-q4km' or 'gpt-oss-120b-groq'.
+            Kept fully qualified (family + size + variant +
             quant, or family + size + provider name) so distinct variants never collide.
         name: human-readable full model card name, e.g.
             'Qwen3-VL 2B Instruct (Q4_K_M)'.
