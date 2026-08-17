@@ -2,8 +2,21 @@
 
 import os
 import re
-import elastimem
 from datetime import datetime
+
+from src import embedder
+
+# Elastimem's built-in embedder reads FASTEMBED_CACHE_PATH / HF_* from the
+# environment when it lazily loads (on the first embedding call, which is the
+# retrieval at the top of every turn), so the cache location and console
+# silencing have to be in place before that - not just before the explicit
+# prewarm in main.py. Any consumer that can run a turn imports this module,
+# which makes this the one chokepoint that covers all of them (terminal,
+# tuffy_core, voice). See src/embedder.py for what's being fixed.
+embedder.configure_env()
+
+import elastimem
+
 from src.identity import RESERVED_IDENTITY_KEYS
 from src.tools.registry import registry
 

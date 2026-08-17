@@ -10,6 +10,7 @@ src.cli.session.Session / src.cli.turn / src.engine.turn_engine machinery
 that main.py already assembles ad hoc for the terminal.
 """
 
+import logging
 from typing import Iterator, Optional
 
 from src.engine.events import TurnEvent
@@ -17,6 +18,8 @@ from src.engine.events import TurnEvent
 import src.tools  # noqa: F401 - registers tools (editing/coding/research/system) as a side effect of import
 import src.memory as _memory_module  # noqa: F401 - registers the 'remember' tool
 import src.skills  # noqa: F401 - registers the read_skill tool
+
+_log = logging.getLogger("tuffy_core")
 
 _discovery_done = False
 
@@ -190,6 +193,14 @@ def create_session(model_id: Optional[str] = None) -> AgentSession:
     import src.memory as memory
 
     _ensure_skills_and_mcp_discovered()
+
+    # Same reason main.py does this at startup: memory's embedder otherwise
+    # loads (and downloads, once) inside the first turn's retrieval, so an
+    # external consumer's first request would block on it with no way to
+    # report progress. Logged rather than printed here — a backend has no
+    # terminal to announce into. See src/embedder.py.
+    from src import embedder, network_mode as netmode
+    embedder.prepare(offline=netmode.is_offline(), announce=_log.info)
 
     resolved_model_id = model_id or get_default_model() or DEFAULT_MODEL
     session = Session(resolved_model_id)
