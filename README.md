@@ -172,14 +172,42 @@ state.
 
 ### 8. (Jetson Orin) One-shot setup
 If you're deploying Tuffy on a Jetson Orin (e.g. copied over via a pendrive rather than
-`git clone`), run [scripts/setup_jetson.sh](scripts/setup_jetson.sh) instead of steps 2–6 above —
-it installs `uv` if missing, runs `uv sync`, rebuilds `llama-cpp-python` with CUDA support for
-the Tegra GPU (a wheel built on another machine won't have Jetson's GPU backend), and launches
-the app:
+`git clone`), run [scripts/setup_jetson.sh](scripts/setup_jetson.sh) instead of steps 2–7 above.
+It is the whole of setup on that machine:
 ```bash
 bash scripts/setup_jetson.sh
+
+# or start straight in voice mode - arguments are forwarded to main.py
+bash scripts/setup_jetson.sh --voice
 ```
-Re-run it any time after pulling new dependencies or model weights — it's idempotent.
+What it does, in order:
+- installs `uv` and the apt build/audio deps (`cmake`, `ninja`, `libportaudio2`, `libsndfile1`,
+  `alsa-utils`) if they're missing;
+- creates a **Python 3.10** venv - not the 3.11 in `.python-version`, because jetson-ai-lab only
+  publishes `onnxruntime-gpu` wheels for cp310, and that package is what gives both Piper TTS and
+  memory's fastembed embedder GPU execution;
+- runs `uv sync --extra voice`, holding back the four packages that must be built or sourced
+  specially (`llama-cpp-python`, `pywhispercpp`, `onnxruntime`, `piper-tts`);
+- source-builds `llama-cpp-python` and `pywhispercpp` with CUDA for SM 8.7 (a wheel built on
+  another machine won't have Jetson's GPU backend) - this is the slow part, ~20–30 min;
+- installs `onnxruntime-gpu` from the jetson-ai-lab index matching this board's JetPack/CUDA;
+- seeds `.env` from `.env.example` so there's a place to put `ANTHROPIC_API_KEY` / `GROQ_API_KEY` /
+  `MAYA_API_KEY`;
+- downloads the local model weights (`Qwen3VL-2B-Instruct-Q4_K_M.gguf` plus the shared Q8_0 vision
+  projector, ~1.5 GB total) - these are gitignored, so a clone never has them, and `FALLBACK_MODEL`
+  cannot load without them;
+- caches memory's embedding model (~67 MB) while the network is still available;
+- verifies all of the above, writes a `tuffy` shell function into `~/.bashrc`/`~/.zshrc`, and
+  launches the app.
+
+Afterwards, `tuffy` starts Tuffy from any directory and `tuffy --voice` starts it in voice mode.
+The function runs in a subshell and calls the venv's interpreter directly, so your shell's working
+directory and environment are never touched - nothing to `deactivate` when you quit.
+
+Re-run the script any time after pulling new dependencies or model weights - it's idempotent, and
+it skips the CUDA rebuild unless one of the four native packages' version pins (or the script
+itself) actually changed. On an air-gapped board, set `TUFFY_SKIP_WEIGHTS=1` to launch without the
+local weights; Tuffy will then only work with API models.
 
 **Voice mode fails to start / errors when switching to it on Jetson?** The two most common
 causes:
