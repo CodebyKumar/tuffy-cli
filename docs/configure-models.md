@@ -7,10 +7,27 @@ endpoint — both are registered the same way, as a "model card", and both show 
 - [src/models/configs/local.py](../src/models/configs/local.py) — local GGUF (`llama_cpp`) models.
 - [src/models/configs/api.py](../src/models/configs/api.py) — API-provider (`openai_compatible`)
   models.
+- [src/models/configs/anthropic.py](../src/models/configs/anthropic.py) — Claude models served
+  through Anthropic's own Messages API (`anthropic`), which is not OpenAI-wire-format and so
+  needs its own provider rather than a `base_url` swap.
 
-[src/models/__init__.py](../src/models/__init__.py) just imports both files (registration is a
-side effect of the import) and sets `DEFAULT_MODEL`. See [src/llm/README.md](../src/llm/README.md)
-for how the provider interface underneath this works.
+[src/models/__init__.py](../src/models/__init__.py) just imports all three files (registration is
+a side effect of the import) and sets `DEFAULT_MODEL` and `FALLBACK_MODEL`. See
+[src/llm/README.md](../src/llm/README.md) for how the provider interface underneath this works.
+
+## The two defaults, and why there are two
+
+- **`DEFAULT_MODEL`** is the first-run choice, used until you set your own with `/models default`
+  (persisted in `.tuffy/settings.json`). It is currently `claude-haiku-4-5-anthropic`, so a
+  capable model drives both the agent loop and memory's background fact extraction out of the box.
+  It needs `ANTHROPIC_API_KEY`.
+- **`FALLBACK_MODEL`** (`qwen3vl-2b-instruct-q4km`) is the safety net. If the resolved default
+  fails to load for any reason — no API key, no network, a revoked key — startup falls back to it
+  instead of refusing to run. This is what keeps Tuffy working fully offline with zero
+  configuration, and it is also what offline mode switches you to.
+
+Because the fallback is a local model, its weight files must actually be present under
+`src/models/weights/` — that directory is gitignored, so a fresh clone does not have them.
 
 ## Adding a local model
 
@@ -102,6 +119,40 @@ one-line `[Generation failed: ...]` message is printed, and the session stays al
 no lost history from earlier turns. Just retry, or open the `/models` picker and choose another
 model. A 401 means the key is present but rejected (expired, revoked, wrong project) — `/network
 info` shows whether a key was found at all, but only a real request can tell you it is valid.
+
+## Adding an Anthropic (Claude) model
+
+Anthropic's Messages API is a different wire format from OpenAI's — different request shape,
+different streaming events, `system` as a top-level parameter rather than a message role. It gets
+its own provider ([src/llm/anthropic_provider.py](../src/llm/anthropic_provider.py)) rather than
+being pointed at through `openai_compatible`. Registering one is otherwise identical, with
+`provider="anthropic"`:
+
+```python
+registry.register(
+    model_id="claude-sonnet-5-anthropic",   # end with "-anthropic"
+    name="Claude Sonnet 5 (Anthropic API)",
+    family="Claude Sonnet 5",
+    quantization="none",
+    capabilities=["text", "vision"],
+    provider="anthropic",
+    context_length=1000000,
+    parameters=None,
+    license="Proprietary",
+    source="https://platform.claude.com/docs/en/about-claude/models/overview",
+    description="One line: what this is and which env var it needs.",
+    provider_config={
+        "base_url": "https://api.anthropic.com",
+        "api_key_env": "ANTHROPIC_API_KEY",
+        "model_name": "claude-sonnet-5",     # the id Anthropic's API expects
+    },
+)
+```
+
+`model_id` is Tuffy's own identifier (what `/models` shows and what gets persisted); `model_name`
+inside `provider_config` is what goes on the wire. Keeping them separate is what lets two cards
+point at the same upstream model with different settings. The key is read from `os.environ` first
+and `.env` second, exactly as for `openai_compatible`.
 
 ## Inspecting a model card
 

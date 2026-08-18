@@ -52,7 +52,9 @@ What the mode decides:
 - **Memory** — the semantic-recall embedder may only download while online. Offline with nothing
   cached, memory retrieval falls back to SQLite FTS5 keyword search. See
   [src/embedder.py](../src/embedder.py).
-- **Voice** — offline uses local Piper TTS; online uses the hosted engine.
+- **Voice** — offline uses local Piper TTS; online uses Maya Research's cloud TTS, falling
+  back to Piper if `MAYA_API_KEY` is missing or unreachable. Switching mode mid-session
+  re-resolves the engine immediately. See [configure-voice.md](configure-voice.md).
 
 The choice is persisted (`.tuffy/settings.json`) and pre-selected at the next startup prompt.
 

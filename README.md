@@ -110,17 +110,28 @@ uv sync --extra voice
 pip install -r pyproject.toml
 ```
 
-### 3. Add a model
-Tuffy ships with no model registered by default — you choose what runs it. Register a local
-model (place its weight file under `src/models/weights/`) in
-[src/models/configs/local.py](src/models/configs/local.py), or an API-provider model in
-[src/models/configs/api.py](src/models/configs/api.py), then set it as `DEFAULT_MODEL` (in
-[src/models/__init__.py](src/models/__init__.py)) or switch to it at runtime from the `/models`
-picker.
-For API models, put the provider's API key in `.env` at the repo root (e.g.
-`GROQ_API_KEY=...`) — the API provider reads it from there automatically if it's not already
-exported in your shell, no manual `export` needed. Full walkthrough (including rate-limit
-metadata for hosted models): [docs/configure-models.md](docs/configure-models.md).
+### 3. Pick a model
+Seven model cards ship registered: two local Qwen3-VL builds
+([local.py](src/models/configs/local.py)), two Groq-hosted models
+([api.py](src/models/configs/api.py)), and three Claude models
+([anthropic.py](src/models/configs/anthropic.py)). Open the `/models` picker to switch between
+them, or `/models default` to persist one as your startup choice.
+
+Out of the box the default is `claude-haiku-4-5-anthropic`, so a capable model drives both the
+agent loop and memory's background fact extraction. If it can't load — no key, no network — startup
+falls back to the local `qwen3vl-2b-instruct-q4km` rather than refusing to run, which is what lets
+Tuffy work fully offline with zero configuration.
+
+Two things you supply yourself:
+- **API keys**, in `.env` at the repo root (`ANTHROPIC_API_KEY=...`, `GROQ_API_KEY=...`). The
+  providers read that file automatically if the variable isn't already exported, so no manual
+  `export` is needed. `.env` is gitignored.
+- **Local weight files**, under `src/models/weights/<model_id>/`. That directory is gitignored
+  (multi-GB binaries), so a fresh clone has none and the local cards can't load until you put them
+  there.
+
+Adding your own model is one `registry.register(...)` call and nothing else. Full walkthrough for
+all three provider types: [docs/configure-models.md](docs/configure-models.md).
 
 ### 4. (Optional) Connecting MCP servers
 See [docs/configure-mcp.md](docs/configure-mcp.md) — create `.tuffy/mcp.json` (gitignored) and
