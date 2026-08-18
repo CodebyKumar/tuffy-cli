@@ -67,11 +67,30 @@ _WORKER_MAX_TOKENS = 320
 # (src/models/configs/local.py); attach_llm() below corrects this to the
 # real model card the moment a session picks one, and switch_model() keeps
 # it correct across model switches (see reconfigure_for_model()).
+# Opt LITE into LLM fact extraction (new in elastimem 0.2.0). At LITE the
+# default is Cadence.OFF - no extraction at all, so memory stops learning
+# anything the regex rules in elastimem's rule capture don't already match.
+# That is the common case here, not the edge case: the governor needs 8 GiB
+# total plus 2.5 GiB *available* for STANDARD, and on macOS the "available"
+# figure stays low by design (the compressor and file cache hold reclaimable
+# pages that aren't counted), so a healthy 8 GiB Mac routinely classifies
+# LITE. An 8 GiB Jetson Orin lands there too. See .env.example's
+# ELASTIMEM_TIER notes for the same reasoning.
+#
+# With this on, extraction is deferred to Cadence.SESSION_END instead of
+# running per turn, so it never competes with foreground generation - which
+# is safe here because Session.end() calls mem.end_session() BEFORE
+# agent.unload() (see src/cli/session.py), so the model is still loaded when
+# the deferred pass runs. Verified no-op at STANDARD/FULL, which keep their
+# BATCHED/PER_TURN cadences.
+_LITE_LLM_EXTRACTION = True
+
 mem = elastimem.open(
     DB_PATH,
     context_tokens=4096,
     reserved_keys=frozenset(RESERVED_IDENTITY_KEYS),
     worker_max_tokens=_WORKER_MAX_TOKENS,
+    lite_llm_extraction=_LITE_LLM_EXTRACTION,
 )
 
 def _adapt(agent_complete):
@@ -166,6 +185,7 @@ def clear_memory() -> None:
         context_tokens=context_tokens,
         reserved_keys=frozenset(RESERVED_IDENTITY_KEYS),
         worker_max_tokens=_WORKER_MAX_TOKENS,
+        lite_llm_extraction=_LITE_LLM_EXTRACTION,
     )
     # clear_memory() swaps `mem` for a brand-new store with no complete_fn of
     # its own — without re-attaching here, every background job (fact
