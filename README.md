@@ -183,9 +183,10 @@ bash scripts/setup_jetson.sh --voice
 What it does, in order:
 - installs `uv` and the apt build/audio deps (`cmake`, `ninja`, `libportaudio2`, `libsndfile1`,
   `alsa-utils`) if they're missing;
-- creates a **Python 3.10** venv - not the 3.11 in `.python-version`, because jetson-ai-lab only
-  publishes `onnxruntime-gpu` wheels for cp310, and that package is what gives both Piper TTS and
-  memory's fastembed embedder GPU execution;
+- creates a **Python 3.10** venv - not the 3.11 in `.python-version`, because 3.10 is the one
+  interpreter every jetson-ai-lab wheel set builds `onnxruntime-gpu` for (cp311 exists nowhere on
+  that index), and that package is what gives both Piper TTS and memory's fastembed embedder GPU
+  execution;
 - runs `uv sync --extra voice`, holding back the four packages that must be built or sourced
   specially (`llama-cpp-python`, `pywhispercpp`, `onnxruntime`, `piper-tts`);
 - source-builds `llama-cpp-python` and `pywhispercpp` with CUDA for SM 8.7 (a wheel built on

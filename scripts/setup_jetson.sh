@@ -16,12 +16,13 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 cd "$PROJECT_ROOT"
 
 MARKER_FILE=".venv/.tuffy_cuda_ready"
-# Must be 3.10 on Jetson because the onnxruntime-gpu wheels published by
-# jetson-ai-lab are only built for cp310 (verified against
-# pypi.jetson-ai-lab.io/jp6/cu12*/+simple/onnxruntime-gpu/ - the index carries
-# nothing else). The repo's own .python-version says 3.11, which is right for
-# a laptop but would leave this machine with no GPU onnxruntime at all, so
-# every uv call below passes --python explicitly and that always outranks the
+# 3.10 is the one interpreter every jetson-ai-lab wheel set supports. Checked
+# against pypi.jetson-ai-lab.io/jp6/{cu126,cu128,cu129}/+simple/onnxruntime-gpu/:
+# all three publish cp310, cu129 additionally publishes cp312, and none of them
+# publish cp311. So 3.10 is what works regardless of which CUDA set this board
+# resolves to below, and 3.11 - what the repo's .python-version asks for, which
+# is right on a laptop - would leave this machine with no GPU onnxruntime at
+# all. Every uv call below passes --python explicitly, which outranks the
 # .python-version file. pyproject's requires-python is >=3.10, so 3.10 is a
 # valid resolve target for the rest of the dependency set.
 PYTHON_VERSION="3.10"
