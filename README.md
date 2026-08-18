@@ -193,9 +193,10 @@ What it does, in order:
 - installs `onnxruntime-gpu` from the jetson-ai-lab index matching this board's JetPack/CUDA;
 - seeds `.env` from `.env.example` so there's a place to put `ANTHROPIC_API_KEY` / `GROQ_API_KEY` /
   `MAYA_API_KEY`;
-- downloads the local model weights (`Qwen3VL-2B-Instruct-Q4_K_M.gguf` plus the shared Q8_0 vision
-  projector, ~1.5 GB total) - these are gitignored, so a clone never has them, and `FALLBACK_MODEL`
-  cannot load without them;
+- checks that the local model weights are present and warns (without blocking) if they aren't -
+  they're gitignored, so git never carries them and the script never downloads them; put
+  `Qwen3VL-2B-Instruct-Q4_K_M.gguf` and the shared Q8_0 vision projector under
+  `src/models/weights/` yourself;
 - caches memory's embedding model (~67 MB) while the network is still available;
 - verifies all of the above, writes a `tuffy` shell function into `~/.bashrc`/`~/.zshrc`, and
   launches the app.
@@ -204,10 +205,9 @@ Afterwards, `tuffy` starts Tuffy from any directory and `tuffy --voice` starts i
 The function runs in a subshell and calls the venv's interpreter directly, so your shell's working
 directory and environment are never touched - nothing to `deactivate` when you quit.
 
-Re-run the script any time after pulling new dependencies or model weights - it's idempotent, and
-it skips the CUDA rebuild unless one of the four native packages' version pins (or the script
-itself) actually changed. On an air-gapped board, set `TUFFY_SKIP_WEIGHTS=1` to launch without the
-local weights; Tuffy will then only work with API models.
+Re-run the script any time after pulling new dependencies - it's idempotent, and it skips the CUDA
+rebuild unless one of the four native packages' version pins (or the script itself) actually
+changed.
 
 **Voice mode fails to start / errors when switching to it on Jetson?** The two most common
 causes:

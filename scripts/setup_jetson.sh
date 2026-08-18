@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # One-shot bootstrap for running Tuffy on a Jetson Orin (Tegra/CUDA, JetPack).
-# First run: installs apt build deps, creates the venv, fetches the local
-# model weights, and source-builds llama-cpp-python with CUDA (slow, ~20-30
-# min). Subsequent runs verify the existing CUDA build, weights, and
-# dependency lockfile are still good and just launch - no apt/cmake/rebuild
-# work unless something actually changed.
+# First run: installs apt build deps, creates the venv, and source-builds
+# llama-cpp-python with CUDA (slow, ~20-30 min). Subsequent runs verify the
+# existing CUDA build and dependency lockfile are still good and just launch -
+# no apt/cmake/rebuild work unless something actually changed. Model weights
+# are assumed to be in place already; this script never downloads them.
 #
 # Arguments are forwarded to main.py, so `bash scripts/setup_jetson.sh --voice`
 # starts Tuffy straight in voice mode.
@@ -208,86 +208,33 @@ PY
 }
 
 # --- Local model weights ------------------------------------------------
-# src/models/weights/*/ is gitignored (multi-GB binaries), so a fresh clone
-# has none. main.py's FALLBACK_MODEL is the Q4_K_M Qwen3-VL card and it is
-# NOT wrapped in a try/except - if its .gguf is missing, Tuffy dies at
-# startup the moment offline mode is chosen or an API key is absent. Fetch
-# the two files that card needs (the LM, plus the Q8_0 vision projector both
-# local cards share) rather than letting that happen at launch.
-WEIGHTS_REPO="https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/main"
+# src/models/weights/*/ is gitignored (multi-GB binaries), so git never
+# carries them and this script deliberately does not fetch them either - on
+# this board they are already in place. The check below is informational
+# only: it never downloads and never blocks the launch. It exists because
+# main.py's fallback to FALLBACK_MODEL is NOT wrapped in a try/except, so if
+# these files ever do go missing the failure lands as a traceback at startup,
+# and a named warning here is much easier to act on than that.
 WEIGHT_FILES=(
     "src/models/weights/qwen3vl-2b-instruct-q4km/Qwen3VL-2B-Instruct-Q4_K_M.gguf"
     "src/models/weights/qwen3vl-2b-instruct-q80/mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf"
 )
 
-weights_present() {
-    local rel
+check_weights() {
+    local rel missing=()
     for rel in "${WEIGHT_FILES[@]}"; do
-        [[ -s "$rel" ]] || return 1
+        [[ -s "$rel" ]] || missing+=("$rel")
     done
-    return 0
-}
 
-fetch_weights() {
-    local rel name dest_dir
-    for rel in "${WEIGHT_FILES[@]}"; do
-        [[ -s "$rel" ]] && continue
-
-        name="$(basename "$rel")"
-        dest_dir="$(dirname "$rel")"
-        mkdir -p "$dest_dir"
-
-        echo "Downloading $name (this is a multi-hundred-MB file)..."
-        # Download to .part and only move it into place on success, so an
-        # interrupted transfer can never leave a truncated .gguf sitting at
-        # the real path where the -s test above would accept it as complete.
-        # -C - resumes an earlier partial rather than restarting from zero.
-        if curl -fL --retry 3 --retry-delay 2 -C - -o "$rel.part" "$WEIGHTS_REPO/$name"; then
-            mv "$rel.part" "$rel"
-        else
-            echo "  download failed for $name" >&2
-            rm -f "$rel.part"
-            return 1
-        fi
-    done
-    return 0
-}
-
-ensure_weights() {
-    if weights_present; then
+    if [[ ${#missing[@]} -eq 0 ]]; then
         echo "Local model weights present."
         return 0
     fi
 
-    if [[ "${TUFFY_SKIP_WEIGHTS:-}" == "1" ]]; then
-        echo "WARNING: local model weights are missing and TUFFY_SKIP_WEIGHTS=1 is set."
-        echo "         Tuffy will crash at startup if you pick offline mode or have no"
-        echo "         working API key, because FALLBACK_MODEL has no .gguf to load."
-        return 0
-    fi
-
-    echo "Local model weights missing - fetching from Hugging Face."
-    if fetch_weights && weights_present; then
-        echo "Local model weights ready."
-        return 0
-    fi
-
-    cat >&2 <<MSG
-
-ERROR: could not obtain the local model weights.
-
-Tuffy's FALLBACK_MODEL (qwen3vl-2b-instruct-q4km) needs these two files:
-
-MSG
-    printf '  %s\n' "${WEIGHT_FILES[@]}" >&2
-    cat >&2 <<MSG
-
-They are gitignored, so a clone or a pendrive copy that skipped them leaves
-Tuffy unable to start offline. Either restore network access and re-run this
-script, or copy the files over by hand from a machine that already has them.
-Set TUFFY_SKIP_WEIGHTS=1 to launch anyway (API models only).
-MSG
-    return 1
+    echo "WARNING: FALLBACK_MODEL (qwen3vl-2b-instruct-q4km) is missing weight files:" >&2
+    printf '  %s\n' "${missing[@]}" >&2
+    echo "         Offline mode and the no-API-key fallback will fail until these exist." >&2
+    return 0
 }
 
 # --- Embedder cache -----------------------------------------------------
@@ -345,10 +292,7 @@ if [[ -d .venv && -f "$MARKER_FILE" ]]; then
             uv sync --python "$VENV_PYTHON" "${SYNC_FLAGS[@]}"
         fi
 
-        # Cheap on the fast path (both are no-ops once satisfied), but they
-        # must still run: weights or the embedder cache can be deleted
-        # independently of anything the fingerprint above tracks.
-        ensure_weights
+        check_weights
 
         echo
         echo "Launching Tuffy..."
@@ -640,10 +584,10 @@ fi
 
 echo
 echo "======================================"
-echo " Fetching model weights"
+echo " Checking model weights"
 echo "======================================"
 
-ensure_weights
+check_weights
 
 echo
 echo "======================================"
