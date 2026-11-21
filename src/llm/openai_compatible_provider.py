@@ -12,23 +12,30 @@ import requests
 from src.llm.base import LLMProvider, ProviderError
 
 _DEFAULT_TIMEOUT = 60
-_DOTENV_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), ".env")
+from src.paths import TUFFY_HOME
+
+# ~/.tuffy/.env (written by scripts/install.sh) first, then a .env in the repo root.
+_DOTENV_PATHS = [
+    os.path.join(TUFFY_HOME, ".env"),
+    os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), ".env"),
+]
 
 
 def _read_dotenv_key(key: str) -> str | None:
     """Reads a single KEY=value out of .env without pulling in a dependency
     or loading the whole file into os.environ — just enough to fall back on
     when the caller hasn't exported the var themselves."""
-    if not os.path.isfile(_DOTENV_PATH):
-        return None
-    with open(_DOTENV_PATH, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            file_key, _, value = line.partition("=")
-            if file_key.strip() == key:
-                return value.strip().strip("'\"")
+    for path in _DOTENV_PATHS:
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                file_key, _, value = line.partition("=")
+                if file_key.strip() == key and value.strip():
+                    return value.strip().strip("'\"")
     return None
 
 
@@ -47,8 +54,8 @@ class OpenAICompatibleProvider(LLMProvider):
         if not api_key:
             raise ValueError(
                 f"Environment variable '{self.api_key_env}' is not set — required to use "
-                f"model '{self.model_card['id']}'. Export it, or add it to .env in the "
-                f"repo root, and try again."
+                f"model '{self.model_card['id']}'. Export it, or add it to ~/.tuffy/.env "
+                f"(scripts/install.sh --model api does this), and try again."
             )
         self._api_key = api_key
 
