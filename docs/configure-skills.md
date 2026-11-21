@@ -6,8 +6,10 @@ guidance, or guidance plus its own tools/MCP server — without touching core co
 
 ## 1. Create the folder
 
+Your skills go in `~/.tuffy/skills/`; skills that ship with Tuffy live in `src/skills/builtin/`.
+
 ```
-.tuffy/skills/
+~/.tuffy/skills/
   my-skill/
     SKILL.md    required
     tools.py    optional
@@ -54,7 +56,7 @@ def my_skill_helper(arg: str) -> str:
 
 ## 4. (Optional) Add mcp.json
 
-A single MCP server config (same shape as an entry in `.tuffy/mcp.json` — see
+A single MCP server config (same shape as an entry in `~/.tuffy/mcp.json` — see
 [configure-mcp.md](configure-mcp.md)) that this skill wants connected. Tuffy merges it into the
 MCP client's server list at startup automatically.
 
@@ -66,5 +68,5 @@ that should trigger the skill and confirm the model calls `read_skill` before ac
 
 ## Example
 
-[.tuffy/skills/scratchpad/](../.tuffy/skills/scratchpad/) is a working example that ships its
+[src/skills/builtin/scratchpad/](../src/skills/builtin/scratchpad/) is a working example that ships its
 own `tools.py` (`scratch_note`/`scratch_list`/`scratch_clear`) alongside `SKILL.md`.

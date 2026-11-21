@@ -1,14 +1,14 @@
-"""Scratchpad skill tools: a tiny JSON-backed note list, scoped to this
-skill's own folder so it survives restarts without touching long-term
-memory (Elastimem) or the chat history."""
+"""Scratchpad skill tools: a tiny JSON-backed note list in ~/.tuffy that survives
+restarts without touching long-term memory (Elastimem) or the chat history."""
 
 import json
 import os
 from datetime import datetime, timezone
 
+from src.paths import TUFFY_HOME
 from src.tools.registry import registry
 
-_NOTES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "notes.json")
+_NOTES_PATH = os.path.join(TUFFY_HOME, "scratchpad_notes.json")
 
 
 def _load_notes() -> list[dict]:
@@ -19,6 +19,7 @@ def _load_notes() -> list[dict]:
 
 
 def _save_notes(notes: list[dict]) -> None:
+    os.makedirs(TUFFY_HOME, exist_ok=True)
     with open(_NOTES_PATH, "w", encoding="utf-8") as f:
         json.dump(notes, f, indent=2)
 

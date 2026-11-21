@@ -6,7 +6,7 @@ import os
 
 from src.tools.registry import registry
 
-WORKSPACE_DIR = "./agent_workspace"
+from src.paths import WORKSPACE_DIR
 
 
 def safe_workspace_path(filename: str) -> str:

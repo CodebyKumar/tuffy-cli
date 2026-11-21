@@ -68,6 +68,17 @@ class TurnHealth:
 _MODEL_SWITCH_TAG = "[Model switched from "
 
 
+def _follow_model(model_id: str) -> None:
+    """A local model means offline, an API model means online. When the mode flips, the
+    memory embedder's download policy follows (it may only download while online)."""
+    from src import embedder, network_mode as netmode
+
+    mode = "offline" if model_registry.get(model_id)["provider"] == "llama_cpp" else "online"
+    if mode != netmode.get_mode():
+        netmode.set_mode(mode)
+        embedder.prepare(offline=(mode == "offline"), announce=lambda line: print(f"{C_DIM}{line}{C_RESET}"))
+
+
 def load_agent(model_id: str) -> ModelAgent:
     model_card = model_registry.get(model_id)
     print(f"{C_DIM}Loading model '{model_id}'...{C_RESET}")
@@ -185,6 +196,7 @@ class Session:
     def __init__(self, model_id: str):
         self.current_model_id = model_id
         self.agent = load_agent(model_id)
+        _follow_model(model_id)
         self.pending_image_data_uri = None
         self.captured_images = []
         self.health = TurnHealth()
@@ -192,6 +204,7 @@ class Session:
         # system prompt tell the model its reply will be spoken aloud (see
         # src/identity.py's describe()) instead of read on screen.
         self.voice_mode = False
+        self.trace = False      # /trace: full tool-call details instead of one-line summaries
 
         self.messages = [self.system_message()]
 
@@ -224,6 +237,7 @@ class Session:
         leaves the session on its previous, working model instead of with no
         agent at all."""
         new_agent = load_agent(model_id)
+        _follow_model(model_id)
         import src.memory as memory
         memory.mem.flush()
         self.agent.unload()

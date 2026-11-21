@@ -1,8 +1,8 @@
-"""Slash commands: one function per command, plus the dispatch table that
-maps a typed command to its handler. Registering a new command means adding
-a COMMANDS entry and a cmd_* function — main.py's input loop never needs to
-change."""
+"""Slash commands: one cmd_* function each, and the COMMANDS table that maps a
+typed command to its handler. A new command is a cmd_* function, a COMMANDS entry
+and a row in _HELP_SECTIONS; the REPL needs no change."""
 
+import difflib
 import os
 import re
 import shutil
@@ -14,7 +14,6 @@ from src.tools.mcp_install import resolve_server_config, append_server_config, r
 from src.models.registry import registry as model_registry
 from src.settings import set_default_model
 from src import network_mode as netmode
-from src.settings import set_network_mode
 from src.skills.loader import list_skills
 from src.vision import encode_image_to_data_uri
 from src.cli.session import Session, estimate_tokens
@@ -36,12 +35,8 @@ _HELP_SECTIONS = [
     ]),
     ("Models", [
         ("/models", "pick the active model with ↑/↓ and Enter"),
-        ("/models default", "pick a model and remember it as the startup default"),
+        ("/models default", "pick a local model to start with next time"),
         ("/models info", "show a model's full card (capabilities, context, endpoint)"),
-    ]),
-    ("Network", [
-        ("/network [online|offline]", "show or switch network mode (offline restricts to local models, disables web tools)"),
-        ("/network info", "what the current mode controls: models, credentials, tools, memory embedder, voice"),
     ]),
     ("Memory", [
         ("/memory", "show summary, facts, sessions, and lessons from memory"),
@@ -55,7 +50,8 @@ _HELP_SECTIONS = [
     ("Inspect", [
         ("/status", "active model, vision support, turn count, context use, turn health"),
         ("/tools", "list every tool the agent can call, grouped by domain"),
-        ("/skills", "list installed skills (drop new ones in ./.tuffy/skills/<name>/)"),
+        ("/skills", "list installed skills (drop new ones in ~/.tuffy/skills/<name>/)"),
+        ("/trace [on|off]", "show or hide full tool-call details (default: one-line summaries)"),
         ("/mcp", "list connected MCP servers and the tools they registered"),
         ("/mcp add <github-url> [name]", "resolve a GitHub repo to an MCP server, add it to config, connect now"),
         ("/mcp remove <name>", "disconnect an MCP server and remove it from config"),
@@ -248,8 +244,7 @@ def _api_key_state(api_key_env: str) -> str:
     themselves resolve a key: environment first, then a .env fallback (see
     src/llm/openai_compatible_provider._read_dotenv_key). Reading os.environ
     alone would report NOT SET for the very common case of a key that lives
-    only in .env. Shared by '/models info' and '/network info' so the two
-    can never disagree about the same key."""
+    only in .env. Used by '/models info'."""
     from src.llm.openai_compatible_provider import _read_dotenv_key
 
     present = bool(os.environ.get(api_key_env) or _read_dotenv_key(api_key_env))
@@ -296,12 +291,13 @@ def _model_row_labels(model_ids: list[str]) -> list[str]:
     return labels
 
 
-def _pick_model(session: Session, prompt: str) -> str | None:
+def _pick_model(session: Session, prompt: str, local_only: bool = False) -> str | None:
     """Arrow-key model picker: the list IS the selector, so '/models' no
     longer needs a paired '/models switch <id>' to act on what it just
     printed. Returns the chosen id, or None if the user cancelled (Ctrl-C /
     EOF), which must leave the session exactly as it was."""
-    model_ids = _ordered_model_ids()
+    model_ids = [m for m in _ordered_model_ids()
+                 if not local_only or model_registry.get(m)["provider"] == "llama_cpp"]
     if not model_ids:
         print(f"{C_WARN}No models are registered — see docs/configure-models.md.{C_RESET}\n")
         return None
@@ -343,45 +339,36 @@ def _print_model_card(model_id: str):
 
 
 def _switch_model(session: Session, requested_id: str, make_default: bool = False):
-    """Loads `requested_id`, following the network mode where the model
-    requires it, and (optionally) persists it as the startup default."""
+    """Loads `requested_id` (the network mode follows the model: local is offline, an API
+    model is online) and optionally persists it as the startup default."""
     try:
         card = model_registry.get(requested_id)
     except ValueError as e:
         print(f"{C_WARN}{e}{C_RESET}\n")
         return
+    if make_default and card["provider"] != "llama_cpp":
+        print(f"{C_WARN}Tuffy always starts offline, so the startup default must be a local model.{C_RESET}\n")
+        return
 
-    # Asking for an API model implies going online, so switch the mode instead of refusing.
-    # A local model works online too, so picking one never forces offline.
-    network_followed_model = netmode.is_offline() and card["provider"] != "llama_cpp"
-    if network_followed_model:
-        apply_network_mode("online")
-
+    was_offline = netmode.is_offline()
     if requested_id == session.current_model_id:
         print(f"{C_DIM}Model '{requested_id}' is already active.{C_RESET}\n")
     else:
         try:
             session.switch_model(requested_id)
         except Exception as e:
-            if network_followed_model:
-                # Undo the mode change made for a switch that did not happen.
-                apply_network_mode("offline")
-                print(f"{C_DIM}Stayed in offline mode.{C_RESET}")
             print(f"{C_WARN}Couldn't switch to '{requested_id}': {e}{C_RESET}")
             print(f"{C_DIM}Staying on '{session.current_model_id}'.{C_RESET}\n")
             return
         print(f"{C_SUCCESS}Switched to model '{requested_id}'.{C_RESET}")
-        if network_followed_model:
-            print(
-                f"{C_SUCCESS}Network mode followed: now online, since '{requested_id}' "
-                f"is an API model.{C_RESET}"
-            )
+        if was_offline != netmode.is_offline():
+            state = "offline (local model)" if netmode.is_offline() else "online (API model)"
+            print(f"{C_DIM}Now {state}: web tools are {'off' if netmode.is_offline() else 'on'}.{C_RESET}")
         print()
 
     if make_default:
         set_default_model(requested_id)
-        print(f"{C_SUCCESS}'{requested_id}' is now the default model — it will load "
-              f"automatically next time Tuffy starts.{C_RESET}\n")
+        print(f"{C_SUCCESS}'{requested_id}' is now the startup model.{C_RESET}\n")
 
 
 def cmd_models(session: Session, arg: str):
@@ -407,7 +394,7 @@ def cmd_models(session: Session, arg: str):
         return
 
     if keyword == "default":
-        model_id = rest or _pick_model(session, "Select the startup default — ↑/↓, Enter to set, Esc to cancel:")
+        model_id = rest or _pick_model(session, "Select the startup model — ↑/↓, Enter to set, Esc to cancel:", local_only=True)
         if model_id:
             _switch_model(session, model_id, make_default=True)
         return
@@ -419,158 +406,6 @@ def cmd_models(session: Session, arg: str):
         return
 
     _switch_model(session, arg)
-
-
-# --- /network ------------------------------------------------------------
-
-def apply_network_mode(mode: str) -> None:
-    """Makes `mode` the live network mode: in-memory value, persisted
-    setting, and memory's embedder policy.
-    """
-    netmode.set_mode(mode)
-    set_network_mode(mode)
-    # Apply before a turn can lazily load the embedder: offline gates downloads, online
-    # lifts the gate and fetches it here, where printing a progress line is safe.
-    from src import embedder
-    embedder.prepare(
-        offline=(mode == "offline"),
-        announce=lambda line: print(f"{C_DIM}{line}{C_RESET}"),
-    )
-
-
-def cmd_network(session: Session, arg: str):
-    from src.models import FALLBACK_MODEL
-
-    arg = arg.strip().lower()
-    if not arg:
-        print(f"{C_DIM}Current network mode: {netmode.get_mode()}. Use '/network online', "
-              f"'/network offline', or '/network info'.{C_RESET}\n")
-        return
-
-    if arg == "info":
-        cmd_network_info(session)
-        return
-
-    if arg not in ("online", "offline"):
-        print(f"{C_DIM}Unknown mode: {arg}. Use '/network online', '/network offline', or '/network info'.{C_RESET}\n")
-        return
-
-    if arg == netmode.get_mode():
-        print(f"{C_DIM}Already in {arg} mode.{C_RESET}\n")
-        return
-
-    apply_network_mode(arg)
-
-    if arg == "offline":
-        previous_model_id = session.current_model_id
-        card = model_registry.get(previous_model_id)
-        if card["provider"] != "llama_cpp":
-            try:
-                session.switch_model(FALLBACK_MODEL)
-                print(
-                    f"{C_SUCCESS}Switched to offline mode — moved to local model "
-                    f"'{FALLBACK_MODEL}' since '{previous_model_id}' needs the network.{C_RESET}\n"
-                )
-                return
-            except Exception as e:
-                print(f"{C_WARN}Switched to offline mode, but couldn't load local fallback model: {e}{C_RESET}\n")
-                return
-        print(f"{C_SUCCESS}Switched to offline mode.{C_RESET}\n")
-    else:
-        print(
-            f"{C_SUCCESS}Switched to online mode. Current model '{session.current_model_id}' "
-            f"still active — use '/models switch <id>' to pick an API model if you want one.{C_RESET}\n"
-        )
-
-
-def cmd_network_info(session: Session):
-    """Everything the current network mode actually controls, in one place.
-
-    'online'/'offline' is a single word that silently decides four unrelated
-    things — which models may load, which tools the model is even told
-    exist, whether memory's embedder may download, and which TTS voice the
-    voice CLI uses. Each was previously only discoverable by triggering it.
-    """
-    from src import embedder
-    from src.models import FALLBACK_MODEL
-    from src.settings import get_network_mode
-    from src.tools.research import OFFLINE_UNAVAILABLE_TOOLS
-
-    mode = netmode.get_mode()
-    offline = netmode.is_offline()
-    persisted = get_network_mode() or "(none yet)"
-    card = model_registry.get(session.current_model_id)
-    is_local_model = card["provider"] == "llama_cpp"
-
-    mode_color = C_WARN if offline else C_SUCCESS
-
-    network_fields = [
-        ("current mode", f"{mode_color}{mode}{C_RESET}"),
-        ("persisted", f"{persisted} {C_DIM}(restored at next startup){C_RESET}"),
-        ("switch with", "/network online | /network offline"),
-    ]
-
-    model_fields = [
-        ("active model", f"{session.current_model_id} {C_DIM}({'local' if is_local_model else 'API'}, "
-                         f"provider: {card['provider']}){C_RESET}"),
-    ]
-    if not is_local_model:
-        # A key being present says nothing about it being valid — that only
-        # shows up as a 401 on the first turn — so the row stays honest about
-        # what was actually checked.
-        model_fields.append((
-            "credentials",
-            f"{_api_key_state(card['provider_config']['api_key_env'])} "
-            f"{C_DIM}— validity is only known once a request is sent{C_RESET}",
-        ))
-    if offline:
-        model_fields += [
-            ("API models", "blocked — switching to one turns this session online automatically"),
-            ("going online", "keeps this model; use '/models switch <id>' to pick an API model"),
-        ]
-    else:
-        model_fields += [
-            ("API models", "allowed"),
-            ("going offline", "keeps this model" if is_local_model
-             else f"falls back to local '{FALLBACK_MODEL}' (this one needs the network)"),
-        ]
-
-    network_tools = ", ".join(sorted(OFFLINE_UNAVAILABLE_TOOLS))
-    tool_fields = [(
-        "network tools",
-        f"{network_tools} — "
-        + ("hidden from the model and refused if called" if offline else "available"),
-    )]
-
-    # Semantic recall quality depends on this model being present; when it
-    # isn't, elastimem falls back to FTS5/keyword search and says nothing.
-    if embedder.is_ready():
-        embedder_status = f"{C_SUCCESS}loaded — semantic recall active{C_RESET}"
-    elif embedder.is_downloaded():
-        embedder_status = "downloaded, loads on first use"
-    else:
-        embedder_status = f"{C_WARN}not downloaded — memory uses keyword search{C_RESET}"
-    embedder_fields = [
-        ("status", embedder_status),
-        ("model", "BAAI/bge-small-en-v1.5 (~67MB, ONNX via fastembed)"),
-        ("cache", embedder.cache_dir()),
-        ("downloads", "blocked while offline" if offline else "allowed"),
-    ]
-
-    blocks = [
-        ("Network mode", network_fields),
-        ("Models", model_fields),
-        ("Tools", tool_fields),
-        ("Memory embedder", embedder_fields),
-    ]
-    # One label column for all four blocks: this command exists to be read
-    # top to bottom as a single report, so the values must line up across
-    # blocks and not restart at a new indent under every heading.
-    width = column_width(label for _title, fields in blocks for label, _value in fields)
-    for title, fields in blocks:
-        print_heading(title)
-        print_fields(fields, width=width)
-    print()
 
 
 # --- /image ------------------------------------------------------------
@@ -649,9 +484,9 @@ def cmd_tools(session: Session):
 def cmd_skills(session: Session):
     skills = list_skills()
     if not skills:
-        print(f"{C_DIM}No skills installed. Drop a folder with a SKILL.md into ./.tuffy/skills/<name>/ and restart.{C_RESET}\n")
+        print(f"{C_DIM}No skills installed. Drop a folder with a SKILL.md into ~/.tuffy/skills/<name>/ and restart.{C_RESET}\n")
         return
-    print_heading("Installed skills", "./.tuffy/skills/<name>/")
+    print_heading("Installed skills", "~/.tuffy/skills/<name>/")
     print_rows((name, info["description"]) for name, info in skills.items())
     print()
 
@@ -784,62 +619,55 @@ def cmd_status(session: Session):
     print()
 
 
+# --- /trace ------------------------------------------------------------
+
+def cmd_trace(session: Session, arg: str = ""):
+    arg = arg.strip().lower()
+    if arg not in ("", "on", "off"):
+        print(f"{C_WARN}Usage: /trace [on|off]{C_RESET}\n")
+        return
+    session.trace = (arg == "on") if arg else not session.trace
+    state = "full tool-call details" if session.trace else "one-line tool summaries"
+    print(f"{C_SUCCESS}Trace {'on' if session.trace else 'off'}: showing {state}.{C_RESET}\n")
+
+
 # --- dispatch ----------------------------------------------------------
+
+# Every slash command in one place: dispatch, tab completion and "did you mean"
+# all read this. /exit, /quit and /mode are handled by the REPL (src/cli/repl.py).
+COMMANDS = {
+    "/new": lambda s, a: cmd_new(s),
+    "/clear": lambda s, a: cmd_clear(s),
+    "/help": lambda s, a: cmd_help(s),
+    "/purge": lambda s, a: cmd_purge(s),
+    "/memory": cmd_memory,
+    "/status": lambda s, a: cmd_status(s),
+    "/models": cmd_models,
+    "/image": cmd_image,
+    "/tools": lambda s, a: cmd_tools(s),
+    "/skills": lambda s, a: cmd_skills(s),
+    "/mcp": cmd_mcp,
+    "/trace": cmd_trace,
+}
+REPL_COMMANDS = ("/exit", "/quit", "/mode")
+SLASH_COMMANDS = sorted([*COMMANDS, *REPL_COMMANDS])
+
+
+def suggest_command(typed: str) -> str | None:
+    """The closest known command to a mistyped one, if any is close enough."""
+    close = difflib.get_close_matches(typed.lower(), SLASH_COMMANDS, n=1, cutoff=0.6)
+    return close[0] if close else None
+
 
 def handle_command(session: Session, stripped: str) -> str:
     """Returns 'exit', 'handled', or 'unhandled' (caller decides what to do
     with an unrecognized command)."""
-    command = stripped.lower()
-
-    if command in ("/exit", "/quit"):
+    name, _, arg = stripped.partition(" ")
+    name = name.lower()
+    if name in ("/exit", "/quit"):
         return "exit"
-
-    if command == "/new":
-        cmd_new(session)
-        return "handled"
-
-    if command == "/clear":
-        cmd_clear(session)
-        return "handled"
-
-    if command == "/help":
-        cmd_help(session)
-        return "handled"
-
-    if command == "/purge":
-        cmd_purge(session)
-        return "handled"
-
-    if command == "/memory" or stripped.lower().startswith("/memory "):
-        cmd_memory(session, stripped[len("/memory"):].strip())
-        return "handled"
-
-    if command == "/status":
-        cmd_status(session)
-        return "handled"
-
-    if command == "/models" or command.startswith("/models "):
-        cmd_models(session, stripped[len("/models"):].strip())
-        return "handled"
-
-    if command == "/network" or command.startswith("/network "):
-        cmd_network(session, stripped[len("/network"):].strip())
-        return "handled"
-
-    if command == "/image" or command.startswith("/image "):
-        cmd_image(session, stripped[len("/image"):].strip())
-        return "handled"
-
-    if command == "/tools":
-        cmd_tools(session)
-        return "handled"
-
-    if command == "/skills":
-        cmd_skills(session)
-        return "handled"
-
-    if command == "/mcp" or command.startswith("/mcp "):
-        cmd_mcp(session, stripped[len("/mcp"):].strip())
-        return "handled"
-
-    return "unhandled"
+    handler = COMMANDS.get(name)
+    if handler is None:
+        return "unhandled"
+    handler(session, arg.strip())
+    return "handled"

@@ -10,6 +10,7 @@ build step required to read it today.
 - [configure-skills.md](configure-skills.md) - author a skill (guidance + optional tools/MCP)
 - [configure-tools.md](configure-tools.md) - write a new native tool
 - [cli-reference.md](cli-reference.md) - every slash command, grouped by purpose
+- [configuration.md](configuration.md) - the `~/.tuffy` folder: settings, MCP, skills, workspace, memory, logs
 
 Embedding Tuffy in another application (a web backend, a desktop app, your own orchestrator) is
 covered separately in [../tuffy_core/README.md](../tuffy_core/README.md) - that package is the only

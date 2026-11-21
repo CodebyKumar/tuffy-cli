@@ -11,14 +11,14 @@ needs to change to make a new tool visible to the model.
   `safe_workspace_path()` — the sandbox boundary every workspace-touching tool (including
   `coding.py`) resolves paths through. Group: `editing`.
 - [coding.py](coding.py) - `run_python`, `run_shell` (fixed command allowlist, not a blocklist) —
-  scoped to the workspace directory with a short timeout. No `git` tools: `agent_workspace/` isn't
+  scoped to the workspace directory with a short timeout. No `git` tools: `~/.tuffy/workspace/` isn't
   its own git repo, so a git command there would walk up to Tuffy's own project `.git` instead of
   staying sandboxed. Group: `coding`.
 - [research.py](research.py) - `web_search`, `get_datetime`, `translate`. Group: `research`.
 - [system.py](system.py) - `get_system_stats`, `top_processes`, `capture_image`, `view_image`.
   Group: `system`.
 - [mcp_client.py](mcp_client.py) - bridges the async-only MCP Python SDK into this synchronous
-  registry: reads `./.tuffy/mcp.json` (gitignored — see
+  registry: reads `~/.tuffy/mcp.json` (see
   [docs/configure-mcp.md](../../docs/configure-mcp.md) for the config shape) plus each loaded
   skill's `mcp.json`, connects over stdio, and registers each remote tool as `<server>_<tool>`
   under group `mcp:<server>`. A server that fails to connect is skipped with a warning rather
@@ -58,6 +58,6 @@ That's it — no registration list to update elsewhere. If it's a new module, ad
 - **The workspace sandbox is a real boundary, not decorative.** `safe_workspace_path()` in
   `editing.py` rejects path traversal; every file-touching tool (including `coding.py`'s
   `run_python`/`run_shell`) resolves through it, so nothing here can touch files outside
-  `agent_workspace/` without the user explicitly widening that scope in code.
+  `~/.tuffy/workspace/` without the user explicitly widening that scope in code.
 - **`run_shell` is allowlisted, not blocklisted.** An unrecognized command name fails safe by
   default rather than needing to be added to a "don't run this" list.

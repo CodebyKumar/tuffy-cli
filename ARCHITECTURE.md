@@ -83,7 +83,7 @@ schema shape, same dispatch call (`registry.functions[name](**args)`).
    identity-shaped keys (`RESERVED_IDENTITY_KEYS`, passed in at `elastimem.open()`) and
    self-referential values, routing rejects to a quarantine log instead of the prompt.
 4. **The sandbox is a real boundary.** Every tool that touches the filesystem or runs code
-   resolves through `safe_workspace_path()` and is scoped to `agent_workspace/` — not a
+   resolves through `safe_workspace_path()` and is scoped to `~/.tuffy/workspace/` — not a
    convention, an enforced check that rejects path traversal.
 5. **Terminal I/O stays out of the core.** Nothing under `src/engine/`, `src/llm/`,
    `src/tools/`, `src/prompts/`, `src/skills/`, or `src/models/` calls `print()`/`input()`. Only
@@ -207,13 +207,13 @@ like `base_url`/`api_key_env`). `/models` and the switch logic never branch on p
 the adapter constructed from the card does.
 
 **Memory** (`src/memory.py`) — a thin adapter wrapping the external **Elastimem** library (a
-SQLite-backed facts/episodic/lessons store, `data/memory/tuffy.db`). Two write paths funnel
+SQLite-backed facts/episodic/lessons store, `~/.tuffy/memory/tuffy.db`). Two write paths funnel
 through it: the `remember`/`memory_search` tools, and Elastimem's own background worker (fact
 extraction, session summarization) fed by `attach_llm()`. `reconfigure_for_model()` must be
 called on every model load/switch so Elastimem's context-token budgets track the active model's
 real `context_length` instead of staying pinned to the import-time default; `clear_memory()`
 (behind `/purge`) archives the DB file and re-attaches the LLM and budgets to a fresh store. See
-[data/README.md](data/README.md) for the memory-tier/governor details.
+[docs/configuration.md](docs/configuration.md) for where it lives.
 
 Semantic recall uses Elastimem's built-in embedder (a small ONNX sentence model), which the
 library loads lazily on the first embedding call — in Tuffy, the retrieval at the top of turn
@@ -223,13 +223,11 @@ terminal rows the turn renderer owns), announces the one-time first-run download
 line rather than mid-answer, and blocks the download entirely in offline mode, where retrieval
 falls back to SQLite FTS5 keyword search.
 
-**Network mode** (`src/network_mode.py`) — one process-wide online/offline value, chosen at
-startup and switchable with `/network`. Four subsystems read it: the model registry path (offline
-permits `llama_cpp` models only), the prompt builder and research tools (`web_search`/`translate`
-are hidden and refused offline), memory's embedder (downloads gated), and voice (local vs hosted
-TTS). It is changed only through `apply_network_mode()` in `src/cli/commands.py`, which keeps the
-live value, the persisted setting, and the embedder policy in step — including when a model
-switch implies the mode, since asking for an API model is asking to be online.
+**Network mode** (`src/network_mode.py`) — one process-wide online/offline value. Tuffy starts
+offline, and the mode follows the active model (`Session` sets it on creation and on every model
+switch): a `llama_cpp` model is offline, an API model is online. Three subsystems read it: the
+prompt builder and research tools (`web_search`/`translate` are hidden and refused offline),
+memory's embedder (downloads gated), and the stream parser's foreign-script guard.
 
 **Identity** (`src/identity.py`) — the opposite of memory: fixed, code-owned, rendered fresh
 into every system prompt from the *currently active* model card (so it's always accurate after
@@ -277,7 +275,8 @@ src/
   identity.py             Fixed self-model — §2.2
   memory.py              Elastimem adapter: learned long-term memory — §2.2
   embedder.py            Startup prewarm + cache/offline policy for memory's embedding model
-  settings.py            Persisted user settings (.tuffy/settings.json) — default model id
+  paths.py               Every user-data location under ~/.tuffy (see docs/configuration.md)
+  settings.py            Persisted user settings (~/.tuffy/settings.json) — startup model id
   vision.py               Image encoding + the IMAGE_SENTINEL hand-off protocol
   voice/                 Voice CLI layer (assets, audio, stt, tts, voice_cli) — §2.3
     weights/             Local voice model weights (gitignored)
@@ -306,13 +305,9 @@ src/
   skills/
     loader.py                Skill discovery/loading — §2.2
     __init__.py                Registers the read_skill tool
-.tuffy/
-  skills/                 Droppable skill packs (content; the mechanism lives in src/skills/)
-  mcp.json                MCP server config (gitignored)
-  settings.json            Persisted user settings (gitignored) — e.g. the default model id
-docs/                     Configuration how-tos (models, MCP, skills, tools, CLI reference)
-data/memory/              Elastimem's SQLite-backed long-term memory store (tuffy.db) + backups/
-agent_workspace/          Sandboxed file I/O root every file/code tool is scoped to
+docs/                     Configuration how-tos (models, MCP, skills, tools, voice, CLI reference, ~/.tuffy layout)
+
+~/.tuffy/                 Outside the repo: settings.json, mcp.json, skills/, workspace/, memory/, logs/, history
 ```
 
 Every folder above has its own README with implementation-level detail; this document is the

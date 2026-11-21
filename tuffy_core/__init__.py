@@ -30,7 +30,7 @@ def _ensure_skills_and_mcp_discovered() -> None:
     time before its first system prompt is built; any other consumer that
     imports tuffy_core directly (e.g. tuffy-ui/backend) never executes
     main.py, so without this, skills and MCP servers configured in
-    ./.tuffy/ would silently never load for that consumer — same tools
+    ~/.tuffy/ would silently never load for that consumer — same tools
     registry, same config files, just never triggered. Called from
     create_session() so it always runs before the first session exists."""
     global _discovery_done
@@ -60,9 +60,6 @@ __all__ = [
     "model_info",
     "get_default_model",
     "set_default_model",
-    "get_network_mode",
-    "set_network_mode",
-    "network_info",
     "embedder_status",
     "WhisperSTT",
     "PiperTTS",
@@ -387,112 +384,6 @@ def set_default_model(model_id: str) -> None:
 
     model_registry.get(model_id)  # raises if unknown
     _set(model_id)
-
-
-def get_network_mode() -> str:
-    """The live network mode for this process, 'online' or 'offline'.
-
-    This is the in-memory value everything actually reads during a session,
-    which is not necessarily the persisted one (a UI may have changed mode
-    mid-session without it having been saved yet, or never applied the
-    persisted value at startup). network_info() reports both.
-    """
-    from src import network_mode as netmode
-
-    return netmode.get_mode()
-
-
-def set_network_mode(mode: str, session: Optional["AgentSession"] = None) -> dict:
-    """Switches the live network mode and keeps everything it governs in
-    step - the terminal's '/network online|offline', minus the print()s.
-
-    Offline is enforced, not advisory: it decides which models may load,
-    which tools the model is told exist, whether memory's embedder may
-    download. Pass
-    `session` to have that enforcement applied to a live session - going
-    offline while an API model is active moves it to FALLBACK_MODEL, exactly
-    as cmd_network does, because leaving a network-dependent model selected
-    in offline mode is a turn that can only fail. Without `session` the mode
-    still changes, but no running session is corrected.
-
-    Returns {"mode", "previous_mode", "model_switched", "active_model_id",
-    "previous_model_id", "embedder"} - "model_switched" is True only when a
-    session was actually moved to the local fallback. Raises ValueError on an
-    unknown mode.
-    """
-    from src import embedder, network_mode as netmode
-    from src.models import FALLBACK_MODEL
-    from src.models.registry import registry as model_registry
-    from src.settings import set_network_mode as _persist
-
-    previous_mode = netmode.get_mode()
-    netmode.set_mode(mode)  # raises ValueError on anything but online/offline
-    _persist(mode)
-
-    # Same ordering rationale as cmd_network: apply the embedder's policy
-    # before any turn can trigger it lazily. Logged, not printed - a backend
-    # has no terminal to announce into (see create_session).
-    embedder_state = embedder.prepare(offline=(mode == "offline"), announce=_log.info)
-
-    result = {
-        "mode": mode,
-        "previous_mode": previous_mode,
-        "model_switched": False,
-        "active_model_id": None,
-        "previous_model_id": None,
-        "embedder": embedder_state,
-    }
-
-    if session is None:
-        return result
-
-    active_id = session._session.current_model_id
-    result["active_model_id"] = active_id
-    result["previous_model_id"] = active_id
-
-    if mode == "offline" and model_registry.get(active_id)["provider"] != "llama_cpp":
-        session.switch_model(FALLBACK_MODEL)
-        result["model_switched"] = True
-        result["active_model_id"] = session._session.current_model_id
-
-    return result
-
-
-def network_info(session: Optional["AgentSession"] = None) -> dict:
-    """Everything the current network mode actually controls - the dict form
-    of '/network info' (src/cli/commands.py's cmd_network_info).
-
-    'online'/'offline' is one word that silently decides four unrelated
-    things, each otherwise discoverable only by tripping over it. Pass
-    `session` to include the active model's standing under the current mode.
-    """
-    from src import embedder, network_mode as netmode
-    from src.models import FALLBACK_MODEL
-    from src.models.registry import registry as model_registry
-    from src.settings import get_network_mode as _persisted
-    from src.tools.research import OFFLINE_UNAVAILABLE_TOOLS
-    import src.memory as memory
-
-    offline = netmode.is_offline()
-    info = {
-        "mode": netmode.get_mode(),
-        "persisted": _persisted(),
-        "models_allowed": "local only (llama_cpp)" if offline else "local + API",
-        "local_fallback_model": FALLBACK_MODEL,
-        "tools_disabled": sorted(OFFLINE_UNAVAILABLE_TOOLS) if offline else [],
-        "embedder_may_download": not offline,
-        "semantic_recall": memory.mem.status.vectors,
-        "active_model_id": None,
-        "active_model_allowed": None,
-    }
-
-    if session is not None:
-        active_id = session._session.current_model_id
-        is_local = model_registry.get(active_id)["provider"] == "llama_cpp"
-        info["active_model_id"] = active_id
-        info["active_model_allowed"] = is_local or not offline
-
-    return info
 
 
 def embedder_status() -> dict:

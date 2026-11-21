@@ -4,8 +4,6 @@ Tuffy is a direct, capable personal AI agent. It can run fully offline on local 
 or switch to any OpenAI-compatible API model — same tools, same chat loop, same `/models`
 command either way.
 
-**Demo**: [walkthrough video](https://youtu.be/k7OaUmzACUY) (screenshots in [demo/](demo/))
-
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design rationale, [src/README.md](src/README.md)
 for a map of every package, and [docs/](docs/) for step-by-step configuration guides (models,
 MCP servers, skills, tools). Most folders below have their own README with more detail.
@@ -22,20 +20,19 @@ MCP servers, skills, tools). Most folders below have their own README with more 
 - **Coding & editing**: `edit_file` for targeted changes (not just whole-file overwrites) and
   `run_python`/`run_shell` (sandboxed, allowlisted — no `git`, see
   [src/tools/README.md](src/tools/README.md)) for working on real code in the workspace.
-- **Skills**: drop a folder with a `SKILL.md` into `./.tuffy/skills/<name>/` to teach Tuffy how to
+- **Skills**: drop a folder with a `SKILL.md` into `~/.tuffy/skills/<name>/` to teach Tuffy how to
   approach a kind of task (optionally shipping its own tools or an MCP server to connect) — no
   core code changes needed. See `/skills` and [docs/configure-skills.md](docs/configure-skills.md).
 - **MCP client**: connect any MCP server (filesystem, GitHub, browser, etc.) by listing it in
-  `.tuffy/mcp.json` — its tools show up alongside Tuffy's native ones automatically. See `/mcp`
+  `~/.tuffy/mcp.json` — its tools show up alongside Tuffy's native ones automatically. See `/mcp`
   and [docs/configure-mcp.md](docs/configure-mcp.md).
-- **Categorized CLI**: `/help` groups commands by what they act on (Chat, Models, Network,
-  Memory, Inspect, Session) instead of one flat list; every command prints through the same
-  layout helpers, so padding and color mean the same thing across all of them. `/status` and
-  `/network info` show session and connectivity state at a glance.
-- **Online / offline modes**: chosen at startup and switchable with `/network`. Offline keeps the
-  session on local weights, hides the network-dependent tools, and blocks the memory embedder's
-  download; picking an API model switches the session online for you. `/network info` prints
-  everything the mode currently controls.
+- **Categorized CLI**: `/help` groups commands by what they act on (Chat, Models, Memory,
+  Inspect, Session) instead of one flat list; every command prints through the same
+  layout helpers, so padding and color mean the same thing across all of them. `/status` shows the
+  session state at a glance.
+- **Offline first**: Tuffy always starts offline on a local model. Offline hides the
+  network-dependent tools and blocks the memory embedder's download. Picking an API (Groq) model
+  switches the session online, and picking a local model switches it back.
 - **Clean chat with live traces**: colored step-by-step traces show thoughts, tool calls, and
   responses as they happen, with an animated status spinner while the agent works.
 - **Voice Interactive Mode**: Run the CLI in full voice mode using local Whisper STT (Speech-to-Text) and Piper TTS (Text-to-Speech) for hands-free spoken conversations.
@@ -43,7 +40,7 @@ MCP servers, skills, tools). Most folders below have their own README with more 
   episodic recall, session summaries, and lessons learned, extracted by a background worker gated
   to stay off the foreground reply path. Semantic recall runs on a small local embedding model
   fetched once on first online run (~67MB, cached under `~/.cache/tuffy/fastembed`); offline with
-  nothing cached, retrieval falls back to keyword search. See [data/README.md](data/README.md).
+  nothing cached, retrieval falls back to keyword search. See [docs/configuration.md](docs/configuration.md).
 
 ---
 
@@ -61,15 +58,9 @@ Run `/help` inside Tuffy for the categorized list, or see
 **Models**
 - `/models` - Arrow-key picker: every model on one row (id, name, provider, capabilities); Enter
   loads the highlighted one. Replaces having to type an id.
-- `/models default` - Same picker, and the choice is remembered as the startup default.
+- `/models default` - Pick a local model to start with next time (Tuffy always starts offline).
 - `/models info` - Same picker, then print that model's full card (context length, license,
   endpoint, API-key state, rate limits).
-
-**Network**
-- `/network [online|offline]` - Show or switch network mode. Offline restricts the session to
-  local models, hides the web tools, and blocks the memory embedder's download.
-- `/network info` - One report covering everything the mode controls: models and credentials,
-  hidden tools, the memory embedder's state and cache path, and the voice engine.
 
 **Memory**
 - `/memory` - Show a summary of long-term memory (facts about you, recent sessions, lessons learned).
@@ -81,7 +72,7 @@ Run `/help` inside Tuffy for the categorized list, or see
 **Inspect**
 - `/status` - Active model, vision support, turn count, estimated context usage, turn health, rate limits.
 - `/tools` - List all tools the agent can call, grouped by domain.
-- `/skills` - List installed skills (drop new ones in `./.tuffy/skills/<name>/`).
+- `/skills` - List installed skills (drop new ones in `~/.tuffy/skills/<name>/`).
 - `/mcp` - List connected MCP servers and the tools they registered.
 - `/mcp add <github-url>` / `/mcp remove <name>` - Add or remove an MCP server without hand-editing config.
 
@@ -93,8 +84,24 @@ Run `/help` inside Tuffy for the categorized list, or see
 
 ## Setup & Running
 
+### Quick install (macOS and Linux)
+```bash
+curl -fsSL https://raw.githubusercontent.com/CodebyKumar/tuffy-cli/main/scripts/install.sh | bash
+# or, from a checkout:
+./scripts/install.sh
+```
+The installer sets up Python tooling (`uv`) and the dependencies, then asks how Tuffy should get
+its language model: **download a local one** (Qwen3-VL 2B, ~1.5 GB, works offline), **use a Groq
+API key** (stored in `~/.tuffy/.env`, readable only by you), **both**, or **skip**. It also
+caches the memory embedding model and creates a `tuffy` command, so afterwards you just run
+`tuffy`. Re-running it is safe. Everything can be answered up front for scripted installs:
+`./scripts/install.sh --model local --voice --yes` (see `--help`). On a Jetson Orin use
+[scripts/setup_jetson.sh](scripts/setup_jetson.sh) instead.
+
+The sections below are the manual route.
+
 ### 1. Requirements
-- Python 3.11+
+- Python 3.10+ (`uv` can fetch it)
 - virtualenv (e.g. using `uv` or standard Python `venv`)
 
 ### 2. Installation
@@ -114,17 +121,16 @@ pip install -r pyproject.toml
 Five model cards ship registered: two local Qwen3-VL builds
 ([local.py](src/models/configs/local.py)) and three Groq-hosted models
 ([api.py](src/models/configs/api.py): GPT-OSS 120B, GPT-OSS 20B, Qwen3.8 27B). Open the `/models` picker to switch between
-them, or `/models default` to persist one as your startup choice.
+them, or `/models default` to choose which local model Tuffy starts with.
 
-Out of the box the default is `gpt-oss-120b-groq`, so a capable model drives both the
-agent loop and memory's background fact extraction. If it can't load — no key, no network — startup
-falls back to the local `qwen3vl-2b-instruct-q4km` rather than refusing to run, which is what lets
-Tuffy work fully offline with zero configuration.
+Tuffy always starts offline on the local `qwen3vl-2b-instruct-q4km` (or the local model you chose
+with `/models default`), so it works with zero configuration. Picking a Groq model in `/models`
+switches the session online; picking a local one switches it back.
 
 Two things you supply yourself:
-- **API keys**, in `.env` at the repo root (`GROQ_API_KEY=...`). The
+- **API keys**, in `~/.tuffy/.env` or a `.env` at the repo root (`GROQ_API_KEY=...`). The
   providers read that file automatically if the variable isn't already exported, so no manual
-  `export` is needed. `.env` is gitignored.
+  `export` is needed. The repo's `.env` is gitignored.
 - **Local weight files**, under `src/models/weights/<model_id>/`. That directory is gitignored
   (multi-GB binaries), so a fresh clone has none and the local cards can't load until you put them
   there.
@@ -133,16 +139,16 @@ Adding your own model is one `registry.register(...)` call and nothing else. Ful
 all three provider types: [docs/configure-models.md](docs/configure-models.md).
 
 ### 4. (Optional) Connecting MCP servers
-See [docs/configure-mcp.md](docs/configure-mcp.md) — create `.tuffy/mcp.json` (gitignored) and
+See [docs/configure-mcp.md](docs/configure-mcp.md) — create `~/.tuffy/mcp.json` and
 list any MCP servers you want connected. Tuffy connects to each one at startup and registers its
 tools as `<server>_<tool>`; a server that fails to connect is skipped with a warning and never
 blocks startup.
 
 ### 5. (Optional) Adding skills
 See [docs/configure-skills.md](docs/configure-skills.md) — drop a folder into
-`./.tuffy/skills/<name>/` with a `SKILL.md` (YAML frontmatter with `name`/`description`, plus a
+`~/.tuffy/skills/<name>/` with a `SKILL.md` (YAML frontmatter with `name`/`description`, plus a
 markdown body of guidance). Optionally add a `tools.py` or an `mcp.json`. See
-`.tuffy/skills/scratchpad/` for a working example.
+`src/skills/builtin/scratchpad/` for a working example.
 
 ### 6. Running the Agent
 Run the main script to start your chat session:
@@ -156,7 +162,7 @@ python3 main.py --voice
 ```
 
 ### 7. (Optional) Running Tuffy from anywhere with a `tuffy` command
-Add a shell function to your `~/.zshrc` (or `~/.bashrc`) so typing `tuffy` in any terminal starts
+The quick installer creates this command for you. To do it by hand, add a shell function to your `~/.zshrc` (or `~/.bashrc`) so typing `tuffy` in any terminal starts
 the agent, regardless of your current directory:
 ```bash
 tuffy() {
@@ -243,31 +249,29 @@ ending the session.
 ## Project Structure
 
 ```
-main.py                 Entry point: startup wiring (skills/MCP discovery), then the input loop
+main.py                 Entry point: startup (flags, skills/MCP, model load), then the REPL
 src/
-  cli/                  Interactive terminal chat: banner, spinner, slash commands, turn loop
+  cli/                  Interactive terminal chat: banner, spinner, slash commands, REPL, turn loop
   engine/               Provider-agnostic ReAct tool-calling loop (turn_engine, stream_parser, tool_dispatch)
   identity.py           Fixed self-model (name, capabilities) — never LLM-written
   memory.py             Elastimem-backed long-term memory (facts/episodic/lessons) + the `remember`/`memory_search` tools
   embedder.py           First-run setup for memory's semantic-recall embedding model (cache location, startup prewarm, offline gate)
-  network_mode.py       Live online/offline mode for the process (read by models, tools, memory, voice)
-  settings.py           Persisted user settings (.tuffy/settings.json) — default model id
-  vision.py           Image encoding + IMAGE_SENTINEL protocol for vision tool results
-  voice/              Local Speech-to-Text (Whisper) and Text-to-Speech (Piper) wrappers + interactive audio loop; weights/ holds gitignored voice model weight files
-  llm/                   Model-provider interface + adapters (local weights, OpenAI-compatible API)
-  models/                Model registry; configs/local.py + configs/api.py hold model cards; weights/ holds gitignored model weight files
-  prompts/               All system-prompt text: personas.yaml + templates.py
-  tools/                 Native tools by domain (editing/coding/research/system) + MCP client
-  skills/                Discovery/loading for ./.tuffy/skills/*/ capability packs
-.tuffy/                 Agent-owned config (gitignored where noted), industry-standard dotfolder pattern
-  skills/                Droppable capability packs (SKILL.md + optional tools.py/mcp.json)
-  mcp.json                MCP server config (gitignored)
-docs/                   Configuration guides (models, MCP, skills, tools, CLI reference)
+  network_mode.py       Live online/offline mode for the process; follows the active model (read by tools, memory, prompts)
+  paths.py              Every user-data location (settings, MCP config, skills, workspace, memory, logs) under ~/.tuffy
+  settings.py           Persisted user settings (~/.tuffy/settings.json) — startup model id
+  vision.py             Image encoding + IMAGE_SENTINEL protocol for vision tool results
+  voice/                Local Speech-to-Text (Whisper) and Text-to-Speech (Piper) + the voice loop; weights/ holds gitignored voice model weights
+  llm/                  Model-provider interface + adapters (local weights, OpenAI-compatible API)
+  models/               Model registry; configs/local.py + configs/api.py hold model cards; weights/ holds gitignored model weight files
+  prompts/              All system-prompt text: personas.yaml + templates.py
+  tools/                Native tools by domain (editing/coding/research/system) + MCP client
+  skills/               Skill discovery/loading; builtin/ holds the skills that ship with Tuffy
+docs/                   Configuration guides (models, MCP, skills, tools, voice, CLI reference, ~/.tuffy layout)
 scripts/                Setup scripts (setup_jetson.sh — bootstrap + run on Jetson Orin)
-data/memory/            JSON-backed long-term memory store
-agent_workspace/        Sandboxed file I/O root for the agent's file/code tools
 .env                    API keys (gitignored) — read by the API provider if not already exported
 .env.example            Template for .env — copy and fill in your keys
+
+~/.tuffy/               Everything you configure or Tuffy produces, outside the repo (see docs/configuration.md)
 ```
 
 Every folder above has its own README with more detail — start at [src/README.md](src/README.md)

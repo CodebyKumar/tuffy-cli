@@ -26,6 +26,7 @@ _ALLOWED_SHELL_COMMANDS = {
 def _run(args: list[str], cwd: str) -> str:
     import os
 
+    os.makedirs(cwd, exist_ok=True)
     try:
         result = subprocess.run(
             args,

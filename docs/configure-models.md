@@ -12,18 +12,15 @@ endpoint — both are registered the same way, as a "model card", and both show 
 a side effect of the import) and sets `DEFAULT_MODEL` and `FALLBACK_MODEL`. See
 [src/llm/README.md](../src/llm/README.md) for how the provider interface underneath this works.
 
-## The two defaults, and why there are two
+## The startup model
 
-- **`DEFAULT_MODEL`** is the first-run choice, used until you set your own with `/models default`
-  (persisted in `.tuffy/settings.json`). It is currently `gpt-oss-120b-groq`, so a
-  capable model drives both the agent loop and memory's background fact extraction out of the box.
-  It needs `GROQ_API_KEY`.
-- **`FALLBACK_MODEL`** (`qwen3vl-2b-instruct-q4km`) is the safety net. If the resolved default
-  fails to load for any reason — no API key, no network, a revoked key — startup falls back to it
-  instead of refusing to run. This is what keeps Tuffy working fully offline with zero
-  configuration, and it is also what offline mode switches you to.
+Tuffy always starts offline, so the startup model is local. `DEFAULT_MODEL` in
+[src/models/__init__.py](../src/models/__init__.py) (`qwen3vl-2b-instruct-q4km`) is used until you
+pick another local model with `/models default` (saved in `~/.tuffy/settings.json`). If the
+startup model fails to load, Tuffy falls back to `FALLBACK_MODEL` (the same model by default).
+Picking an API model later in a session switches it online; that needs `GROQ_API_KEY`.
 
-Because the fallback is a local model, its weight files must actually be present under
+Because the startup model is local, its weight files must actually be present under
 `src/models/weights/` — that directory is gitignored, so a fresh clone does not have them.
 
 ## Adding a local model
@@ -114,8 +111,8 @@ Rate limits, network errors, bad keys, and timeouts from an API-provider model s
 the same way it handles a local out-of-memory decode failure: the failed turn is dropped, a
 one-line `[Generation failed: ...]` message is printed, and the session stays alive — no crash,
 no lost history from earlier turns. Just retry, or open the `/models` picker and choose another
-model. A 401 means the key is present but rejected (expired, revoked, wrong project) — `/network
-info` shows whether a key was found at all, but only a real request can tell you it is valid.
+model. A 401 means the key is present but rejected (expired, revoked, wrong project) — `/models info <id>`
+shows whether a key was found at all, but only a real request can tell you it is valid.
 
 ## Inspecting a model card
 

@@ -8,12 +8,16 @@ downloads a model on a cold clone is a test suite that fails in CI.
 """
 
 import os
+import tempfile
 
 import pytest
 
-from src.tools.registry import registry
-
 os.environ.setdefault("TUFFY_SKIP_EMBEDDER_PREWARM", "1")
+# Tests must never touch the real ~/.tuffy (memory, settings, workspace). Set before any
+# src import, since src.paths reads it once.
+os.environ["TUFFY_HOME"] = tempfile.mkdtemp(prefix="tuffy-test-home-")
+
+from src.tools.registry import registry  # noqa: E402
 
 
 @pytest.fixture

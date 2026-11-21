@@ -14,6 +14,7 @@ embedder.configure_env()
 import elastimem
 
 from src.identity import RESERVED_IDENTITY_KEYS
+from src.paths import MEMORY_DIR
 from src.tools.registry import registry
 
 # The persona makes the model open every reply with <think>...; strip it (and a
@@ -22,9 +23,7 @@ from src.tools.registry import registry
 _THINK_PATTERN = re.compile(r"<think>\s*.*?\s*</think>", re.DOTALL)
 _UNCLOSED_THINK_PATTERN = re.compile(r"<think>.*$", re.DOTALL)
 
-# Resolved from this file, not the cwd, so every consumer shares one store.
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DB_DIR = os.path.join(_REPO_ROOT, "data", "memory")
+DB_DIR = MEMORY_DIR
 os.makedirs(DB_DIR, exist_ok=True)
 DB_PATH = os.path.join(DB_DIR, "tuffy.db")
 

@@ -17,16 +17,6 @@ src/models/weights/*/
 src/voice/weights/whisper/
 src/voice/weights/piper/
 
-# User memory / personal data
-data/
-
-# Agent workspace (temporary execution artifacts)
-agent_workspace/
-
-# Connected MCP servers' own stderr output (startup banners, warnings) —
-# see src/tools/mcp_client.py's MCP_SERVER_LOG_PATH
-logs/
-
 # OS-specific files
 .DS_Store
 
@@ -35,19 +25,9 @@ logs/
 .idea/
 .gemini/
 .agents/
-.claude/
 
 # Editor / Extension packages
 *.vsix
-
-# Local MCP server config (may contain commands/env referencing local paths or secrets)
-.tuffy/mcp.json
-
-# Local user settings (e.g. chosen default model), machine-specific
-.tuffy/settings.json
-
-# Scratchpad skill's generated note data, machine-specific
-.tuffy/skills/scratchpad/notes.json
 
 # API keys / secrets, read directly by src/llm/openai_compatible_provider.py
 .env

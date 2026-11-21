@@ -1,5 +1,17 @@
 # CLI Reference
 
+## Starting and typing
+
+```bash
+python3 main.py [--voice] [--trace]
+```
+
+Tuffy always starts offline on a local model. `--trace` starts with full tool-call details.
+At the prompt, ↑/↓ recalls earlier lines (kept in `~/.tuffy/history`), Tab completes `/commands`,
+their sub-commands and model ids, and a mistyped command suggests the closest one. Ctrl-C clears
+the line with a hint; press it twice, or Ctrl-D, or type `/exit`, to quit. When the conversation
+nears the model's context window, Tuffy suggests `/new`.
+
 Every slash command, grouped the same way `/help` groups them inside Tuffy. See
 [src/cli/commands.py](../src/cli/commands.py) for the implementation.
 
@@ -21,39 +33,25 @@ backs out, leaving the session on the model it was already using.
 | Command | What it does |
 |---|---|
 | `/models` | Pick the active model with ↑/↓ and Enter. Loads the new model before unloading the old one, so a failed load leaves you on the working model. |
-| `/models default` | Same picker, and the chosen model is also persisted as the startup default (`.tuffy/settings.json`, gitignored) so it loads automatically next time Tuffy starts. |
+| `/models default` | Pick a local model to start with next time (saved in `~/.tuffy/settings.json`). Tuffy always starts offline, so API models are not offered. |
 | `/models info` | Same picker, then print that model's full card: capabilities, context length, license, source, and (for API models) endpoint and API-key state. |
 
-Picking an API model while offline switches the session online automatically — see
-[Network](#network) below. Each subcommand also accepts an id directly (`/models <id>`,
+Picking an API model switches the session online, and a local one switches it back (see
+[Offline and online](#offline-and-online)). Each subcommand also accepts an id directly (`/models <id>`,
 `/models info <id>`, `/models default <id>`), which is what the picker falls back to when stdin
 is not a terminal (piped input, scripts).
 
-## Network
+## Offline and online
 
-Online/offline is chosen at startup and changeable any time. It is a single word that controls
-four separate things, which is why `/network info` exists to print all of them at once.
+There is no network setting: the mode follows the active model. A local model is offline (web
+tools hidden, the memory embedder may not download); an API model is online. Picking a model in
+`/models` switches the mode, and a failed load changes nothing.
 
-| Command | What it does |
-|---|---|
-| `/network` | Show the current mode. |
-| `/network online` | Allow API models, web tools, and the memory embedder's first-run download. |
-| `/network offline` | Restrict the session to local models (switching away from an API model to the local fallback if one is active), hide and refuse the network tools, and block the embedder download. |
-| `/network info` | Full report: current and persisted mode, active model and provider, API-key state, which tools the mode hides, the memory embedder's download/load state and cache path, and which TTS engine voice mode will use. |
-
-What the mode decides:
-
-- **Models** — offline permits local (`llama_cpp`) models only. Picking an API model while
-  offline turns the session online rather than refusing the switch; if that model then fails to
-  load, the mode reverts to offline. Going offline while an API model is active falls back to the
-  local `FALLBACK_MODEL`.
-- **Tools** — `web_search` and `translate` are removed from the system prompt and refuse to run
+- **Tools** - `web_search` and `translate` are removed from the system prompt and refuse to run
   offline (`OFFLINE_UNAVAILABLE_TOOLS` in [src/tools/research.py](../src/tools/research.py)).
-- **Memory** — the semantic-recall embedder may only download while online. Offline with nothing
+- **Memory** - the semantic-recall embedder may only download while online. Offline with nothing
   cached, memory retrieval falls back to SQLite FTS5 keyword search. See
   [src/embedder.py](../src/embedder.py).
-
-The choice is persisted (`.tuffy/settings.json`) and pre-selected at the next startup prompt.
 
 ## Memory
 
@@ -64,15 +62,16 @@ The choice is persisted (`.tuffy/settings.json`) and pre-selected at the next st
 | `/memory facts <key>` | Show the full version history of one fact key. |
 | `/memory quarantine` | Show recently rejected/quarantined auto-extractions (e.g. self-referential or identity-shaped values `remember`/reflection tried to store). |
 | `/memory forget <key>` | Forget a fact key — a non-destructive tombstone, not a hard delete. |
-| `/purge` | Wipe the long-term memory database: archives the current `tuffy.db` to `data/memory/backups/` and opens a fresh one. Also resets the conversation history. |
+| `/purge` | Wipe the long-term memory database: archives the current `tuffy.db` to `~/.tuffy/memory/backups/` and opens a fresh one. Also resets the conversation history. |
 
 ## Inspect
 
 | Command | What it does |
 |---|---|
 | `/status` | Show the active model, vision support, turn count, estimated context usage (vs. the model's max), recent turn health, and rate limits (API models). |
+| `/trace [on|off]` | Show or hide full tool-call details. Off (default): one line per tool call and a short result preview. On: the model's thought, the full arguments and the full result. |
 | `/tools` | List every tool the agent can call, grouped by domain (native and MCP). Descriptions are shown to their first sentence; the model always gets the full text. |
-| `/skills` | List installed skills. Drop a new one in `./.tuffy/skills/<name>/` and restart to add more. |
+| `/skills` | List installed skills. Drop a new one in `~/.tuffy/skills/<name>/` and restart to add more. |
 | `/mcp` | List connected MCP servers and the tools each one registered. |
 | `/mcp add <github-url> [name]` | Resolve a GitHub repo to an MCP server config, save it, and connect immediately. |
 | `/mcp remove <name>` | Disconnect a server and remove it from config. |

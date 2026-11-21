@@ -1,4 +1,4 @@
-"""Skills: droppable capability packs under ./.tuffy/skills/<name>/."""
+"""Skills: capability packs under ~/.tuffy/skills/<name>/ (plus the ones bundled with Tuffy)."""
 
 import importlib.util
 import json
@@ -6,9 +6,7 @@ import os
 
 import yaml
 
-# Resolved from this file, not the cwd, so other consumers find the same files.
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SKILLS_DIR = os.path.join(_REPO_ROOT, ".tuffy", "skills")
+from src.paths import BUILTIN_SKILLS_DIR, SKILLS_DIR
 
 _loaded_skills = {}  # name -> {"description": str, "body": str, "path": str}
 
@@ -32,7 +30,7 @@ def _parse_skill_md(path: str) -> dict:
 
 
 def discover_skills() -> dict:
-    """Scans SKILLS_DIR for skill folders, auto-imports each one's tools.py
+    """Scans the bundled and user skill folders, auto-imports each one's tools.py
     (registering any tools as a side effect), and returns {name: {description,
     body, path}} for every skill with a valid SKILL.md. Safe to call more than
     once (re-scans fresh each time); does not re-import tools.py on repeat
@@ -40,11 +38,13 @@ def discover_skills() -> dict:
     global _loaded_skills
     _loaded_skills = {}
 
-    if not os.path.isdir(SKILLS_DIR):
-        return _loaded_skills
+    # Bundled skills first; a user skill with the same folder name replaces it.
+    found = {}
+    for root in (BUILTIN_SKILLS_DIR, SKILLS_DIR):
+        if os.path.isdir(root):
+            found.update({entry: os.path.join(root, entry) for entry in os.listdir(root)})
 
-    for entry in sorted(os.listdir(SKILLS_DIR)):
-        skill_dir = os.path.join(SKILLS_DIR, entry)
+    for entry, skill_dir in sorted(found.items()):
         skill_md = os.path.join(skill_dir, "SKILL.md")
         if not os.path.isdir(skill_dir) or not os.path.isfile(skill_md):
             continue

@@ -17,7 +17,7 @@ servers on GitHub — run inside Tuffy:
 ```
 
 This fetches the repo's manifest from its default branch, infers the `npx -y <package>` or
-`uvx <package>` launch command, appends it to `.tuffy/mcp.json`, and connects it immediately —
+`uvx <package>` launch command, appends it to `~/.tuffy/mcp.json`, and connects it immediately —
 no restart needed, no hand-written JSON. See [src/tools/mcp_install.py](../src/tools/mcp_install.py)
 for the resolution logic.
 
@@ -34,14 +34,14 @@ explanation and you fall back to the manual steps below.
 
 Undoes everything `/mcp add` did, in one step: terminates the server's subprocess if it's
 currently connected, unregisters its tools from the live registry immediately (the model stops
-seeing them this turn, not just after a restart), and removes its entry from `.tuffy/mcp.json`.
+seeing them this turn, not just after a restart), and removes its entry from `~/.tuffy/mcp.json`.
 Works even if only one of those is true — e.g. a server that's in the config but failed to
 connect this session still gets its config entry removed. Reports "not found" if the name
 matches neither a config entry nor a live connection.
 
 ## 1. Create the config file (manual path)
 
-Create `.tuffy/mcp.json` (it's gitignored — safe to put secrets in it). Tuffy accepts the same
+Create `~/.tuffy/mcp.json` (it is outside the repo, so it is safe to put secrets in it). Tuffy accepts the same
 `"mcpServers"` shape used by Claude Desktop, Claude Code, Cursor, and virtually every MCP
 server's own README "add to your config" snippet — copy one straight in, no translation needed:
 
@@ -74,9 +74,9 @@ the value is:
 | `type` | no | Accepted and ignored if present (some configs include `"type": "stdio"`) — stdio is the only transport this client supports. |
 
 `args` values are passed straight through to `command` with no path resolution by Tuffy itself —
-a relative path (e.g. `"agent_workspace"` for `server-filesystem`) is resolved by the launched
-process against whatever directory Tuffy itself was started from, which is always this repo's
-root for both entry points (`main.py` and `tuffy-ui`'s backend). Never hardcode an absolute path
+a relative path (e.g. `"workspace"` for `server-filesystem`) is resolved by the launched
+process against whatever directory Tuffy itself was started from, so prefer absolute paths such as
+`~/.tuffy/workspace`. Never hardcode an absolute path
 containing your own home directory or username here — it won't work on anyone else's machine (or
 your own, after a home directory rename); use a path relative to this repo's root instead.
 
@@ -95,7 +95,7 @@ down the rest of the session. A server that connects successfully prints one lin
 terminal (`[mcp] Connected to '<name>' (N tool(s)).`) as part of the normal startup summary.
 
 The server's *own* stderr output (startup banners, its own internal logging/warnings — not
-Tuffy's) is not shown in the terminal at all; it's redirected to `logs/mcp_servers.log`
+Tuffy's) is not shown in the terminal at all; it's redirected to `~/.tuffy/logs/mcp_servers.log`
 (gitignored) instead, since it isn't Tuffy's own output and would otherwise clutter every
 startup. Check that file if a server connects but seems to be misbehaving and you need its own
 logs to debug why.
@@ -110,7 +110,7 @@ to see them alongside native tools, under a `MCP: <server-name>` header.
 A skill (see [configure-skills.md](configure-skills.md)) can ship its own `mcp.json` — one
 server config, same shape as an entry above — inside its folder. Tuffy merges every loaded
 skill's `mcp.json` into the same connection list at startup, so a skill can bring its own MCP
-server without the user hand-editing `.tuffy/mcp.json`.
+server without the user hand-editing `~/.tuffy/mcp.json`.
 
 ## Notes
 

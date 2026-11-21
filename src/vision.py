@@ -13,7 +13,7 @@ from PIL import Image
 from src.tools.registry import registry
 from src.tools.editing import WORKSPACE_DIR, safe_workspace_path
 
-IMAGES_SUBDIR = "images"  # camera captures live under agent_workspace/images/, not loose in the root
+IMAGES_SUBDIR = "images"  # camera captures live under the workspace's images/ folder, not loose in the root
 
 IMAGE_SENTINEL = "__TUFFY_IMAGE__:"
 

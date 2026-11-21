@@ -17,7 +17,7 @@ _TRANSLATE_TIMEOUT = 8
 # refused at call time too, in case the model calls one anyway.
 OFFLINE_UNAVAILABLE_TOOLS = {"web_search", "translate"}
 
-_OFFLINE_MESSAGE = "unavailable in offline mode — no internet access. Use '/network online' to re-enable it."
+_OFFLINE_MESSAGE = "unavailable in offline mode — no internet access. Switch to an API model in /models to go online."
 
 
 @registry.register(

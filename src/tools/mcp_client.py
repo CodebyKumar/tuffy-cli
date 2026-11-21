@@ -1,4 +1,4 @@
-"""MCP client: connects to stdio MCP servers from .tuffy/mcp.json (and skills' mcp.json)
+"""MCP client: connects to stdio MCP servers from ~/.tuffy/mcp.json (and skills' mcp.json)
 and registers their tools in the same ToolRegistry as native tools (group
 "mcp:<server>"). The SDK is async; one background thread runs the event loop and each
 tool wrapper is a sync function that submits a coroutine and blocks."""
@@ -13,13 +13,10 @@ from mcp.client.stdio import stdio_client
 
 from src.tools.registry import registry
 
-# Resolved from this file, not the cwd, so other consumers find the same files.
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-MCP_CONFIG_PATH = os.path.join(_REPO_ROOT, ".tuffy", "mcp.json")
+from src.paths import LOG_DIR as _LOG_DIR, MCP_CONFIG_PATH
 _CALL_TIMEOUT_SECONDS = 30
 
 # Server stderr goes here, not the terminal. stdout is the JSON-RPC wire; leave it alone.
-_LOG_DIR = os.path.join(_REPO_ROOT, "logs")
 MCP_SERVER_LOG_PATH = os.path.join(_LOG_DIR, "mcp_servers.log")
 
 _connected_servers = []  # names of servers successfully connected, for /tools-adjacent diagnostics
@@ -28,7 +25,7 @@ _connected_servers = []  # names of servers successfully connected, for /tools-a
 def _normalize_configs(data) -> list[dict]:
     """Accepts every server-config shape actually seen in the wild, so a
     snippet copied from an MCP server's README or from Claude Desktop/Code's
-    own config works in .tuffy/mcp.json unmodified."""
+    own config works in ~/.tuffy/mcp.json unmodified."""
     if isinstance(data, dict) and isinstance(data.get("mcpServers"), dict):
         return [
             {"name": name, **cfg}
@@ -43,7 +40,7 @@ def _normalize_configs(data) -> list[dict]:
 
 
 def _load_server_configs() -> list[dict]:
-    """Reads .tuffy/mcp.json. Missing file means no servers configured —
+    """Reads ~/.tuffy/mcp.json. Missing file means no servers configured —
     not an error. See _normalize_configs for every accepted shape."""
     if not os.path.isfile(MCP_CONFIG_PATH):
         return []
@@ -235,7 +232,7 @@ def connect_one_server(config: dict) -> None:
 
 def connect_mcp_servers(extra_configs: list[dict] = None) -> list[str]:
     """Starts the bridge thread (once) and connects to every server in
-    .tuffy/mcp.json plus any extra_configs (e.g. from skills' mcp.json).
+    ~/.tuffy/mcp.json plus any extra_configs (e.g. from skills' mcp.json).
     Safe to call with no config file and no extra_configs present — a no-op
     returning an empty list. Call once at startup, after tool/skill
     discovery and before the first system prompt is built, so MCP tools show
@@ -256,7 +253,7 @@ def disconnect_server(name: str) -> bool:
     """Disconnects a live server by name (terminates its subprocess, drops
     the session) — the live-session half of `/mcp remove`; the caller is
     also responsible for registry.unregister_group(f"mcp:{name}") and
-    removing the entry from .tuffy/mcp.json (see mcp_install.remove_server_config).
+    removing the entry from ~/.tuffy/mcp.json (see mcp_install.remove_server_config).
     Returns False if the server wasn't connected this session (e.g. it was
     only ever in the config file, never successfully connected)."""
     return _bridge.disconnect(name)

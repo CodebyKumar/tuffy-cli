@@ -9,14 +9,15 @@ job and `main.py`'s alone. Every other package is usable headless.
 | [identity.py](identity.py) | The agent's fixed self-model (name, capabilities) — never LLM-written, never stored as "memory". |
 | [memory.py](memory.py) | Thin adapter wrapping the external **Elastimem** library (SQLite-backed facts/episodic/lessons store): the `remember`/`memory_search` tools, `attach_llm()`/`reconfigure_for_model()` wiring, and `clear_memory()` (backs the `/purge` command). |
 | [embedder.py](embedder.py) | First-run setup for Elastimem's built-in semantic-recall embedder (bge-small via fastembed): durable cache location, silenced Hugging Face console output, an announced prewarm at startup (instead of a lazy ~67MB download inside the first turn), and a hard no-network gate in offline mode. |
-| [settings.py](settings.py) | Persisted user settings (`.tuffy/settings.json`, gitignored) — currently just the chosen default model id, set via `/models default <id>`. |
+| [settings.py](settings.py) | Persisted user settings (`~/.tuffy/settings.json`): the startup model, set via `/models default <id>`. |
+| [paths.py](paths.py) | Every user-data location (settings, MCP config, skills, workspace, memory, logs, history) under `~/.tuffy`, or `$TUFFY_HOME`. |
 | [vision.py](vision.py) | Image encoding (file → data URI) and the `IMAGE_SENTINEL` protocol tools use to hand an image back to the turn engine. |
 | [cli/](cli/) | The interactive terminal chat: banner, spinner, slash commands, turn loop (`turn.py` drives `engine.turn_engine.run_turn` and renders each event). Only `main.py` imports this. |
 | [llm/](llm/) | `LLMProvider` interface + adapters (`llama_cpp`, `openai_compatible`) — how the engine talks to a model without hardcoding a backend. API failures (rate limits, bad keys, network errors) surface as `ProviderError`, caught by `src/cli/turn.py` so the session survives. |
 | [models/](models/) | `ModelRegistry` — model cards, load params, sampling params, rate-limit metadata. `configs/local.py` and `configs/api.py` hold the actual model card definitions; `weights/` holds gitignored GGUF files. |
 | [prompts/](prompts/) | Every system-prompt string, centralized: `personas.yaml` (static tone/rules) + `templates.py` (Python-built fragments). |
 | [tools/](tools/) | Native tools the agent can call, grouped by domain, plus the MCP client that registers external servers' tools the same way. |
-| [skills/](skills/) | Discovery/loading mechanism for `./.tuffy/skills/*/` capability packs (content lives at the repo root, not here). |
+| [skills/](skills/) | Discovery/loading mechanism for capability packs: `builtin/` ships with Tuffy, yours go in `~/.tuffy/skills/`. |
 | [voice/](voice/) | Voice CLI layer: local Speech-to-Text (Whisper) and Text-to-Speech (Piper) wrappers + interactive audio loop; `weights/` holds gitignored voice model weight files. |
 
 ## Environment variables
@@ -39,7 +40,7 @@ exported env var always wins. `.env` is gitignored, so keys placed there are nev
    and the result fed back as a synthetic turn.
 4. After the turn, Elastimem (via `src/memory.py`'s `attach_llm()`-wired background worker) runs
    fact extraction and session summarization to record durable facts about the *user* (never
-   about the agent itself) — see [data/README.md](../data/README.md) for the memory-tier details.
+   about the agent itself) — see [docs/configuration.md](../docs/configuration.md) for where memory lives.
 
 See [ARCHITECTURE.md](../ARCHITECTURE.md) at the repo root for the full HLD/LLD design
 rationale, including diagrams of the request flow and how each component's contract fits

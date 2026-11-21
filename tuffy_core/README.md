@@ -36,22 +36,7 @@ Rather than introducing new dependencies, `tuffy_core` acts as a thin wrapper ar
 * **`memory_forget(key: str)`**: Tombstones a fact key (non-destructive). Returns whether a fact with that key was found.
 * **`memory_quarantine(n: int = 20)`**: Recently rejected/quarantined automatic fact extractions.
 
-### 4. Network Mode (online / offline)
-Offline is enforced, not advisory. One word decides three unrelated things: which models may load,
-which tools the model is even told exist, and whether memory's embedder may download.
-
-* **`get_network_mode()`**: The live mode for this process, `"online"` or `"offline"`. This is the
-  in-memory value everything reads during a session, which is not necessarily the persisted one.
-* **`set_network_mode(mode, session=None)`**: Switches the mode and keeps everything it governs in
-  step. Pass a live `session` to have the enforcement applied to it - going offline while an API
-  model is active moves that session to `FALLBACK_MODEL`, because a network-dependent model in
-  offline mode can only produce failing turns. Returns a dict reporting whether a switch happened
-  (`model_switched`, `previous_model_id`, `active_model_id`, `embedder`). Raises `ValueError` on an
-  unknown mode.
-* **`network_info(session=None)`**: The dict form of `/network info` - everything the current mode
-  controls, in one place, including which tools are disabled and whether semantic recall is live.
-
-### 5. Settings
+### 4. Settings
 * **`get_default_model()` / `set_default_model(model_id)`**: Read and persist the default model for
   *future* sessions (what `/models default <id>` writes). Setting it does not switch any live
   session - use `AgentSession.switch_model()` for that. Raises `ValueError` on an unregistered id,
@@ -60,7 +45,7 @@ which tools the model is even told exist, and whether memory's embedder may down
   model is cached. Worth checking because the failure is invisible: with no cached model and no
   network, `memory_search()` still answers, just from keyword search instead of embeddings.
 
-### 6. Voice Services
+### 5. Voice Services
 * **`WhisperSTT`**: Speech-to-Text transcriber wrapper using local Whisper weights.
 * **`PiperTTS`**: Local, on-device Text-to-Speech using Piper voices.
 

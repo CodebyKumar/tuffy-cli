@@ -1,10 +1,8 @@
-"""Live online/offline mode for the current process. Chosen at startup (see
-main.py) and changeable at runtime via '/network online|offline'. Persisted
-choice lives in .tuffy/settings.json (src/settings.py); this module only
-holds the in-memory value everything else reads during the session.
-"""
+"""The process-wide online/offline mode. Tuffy starts offline, and the mode follows the
+active model: a local model is offline, an API model is online (see Session). Models, tools
+and the memory embedder's downloads all read it from here."""
 
-_current_mode = "online"
+_current_mode = "offline"
 
 
 def get_mode() -> str:

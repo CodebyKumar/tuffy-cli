@@ -106,7 +106,7 @@ def _load() -> tuple[bool, str]:
     from elastimem.retrieval import vectors
 
     # elastimem latches "unavailable" for the process after a failed load; clear it so
-    # '/network online' gets one retry.
+    # switching to an API model (which goes online) gets one retry.
     vectors._model_error = None
 
     with _quiet() as captured:

@@ -95,7 +95,7 @@ class SpeechPipeline:
     """begin(), then feed() per token, end(), wait(); stop() is the barge-in cut."""
 
     def __init__(self, tts, speaker):
-        self.tts = tts              # replaced when '/network' changes the engine
+        self.tts = tts
         self._speaker = speaker
         self._segmenter = Segmenter()
         self._text_q: queue.Queue = queue.Queue()

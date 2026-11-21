@@ -1,5 +1,5 @@
 """Resolves a GitHub repo URL to an MCP server config (name/command/args) and
-writes it into .tuffy/mcp.json, for the `/mcp add <github-url>` CLI command.
+writes it into ~/.tuffy/mcp.json, for the `/mcp add <github-url>` CLI command.
 """
 
 import json
@@ -98,7 +98,7 @@ def resolve_server_config(github_url: str, name: str | None = None) -> dict:
             f"Couldn't automatically resolve '{owner}/{repo}' to a launchable MCP server — "
             "it doesn't have an npm package.json with a 'bin' entry or a pyproject.toml with "
             "a [project.scripts] entry point on its default branch. Check the repo's own README "
-            "for its exact run command and add it to .tuffy/mcp.json by hand instead — see "
+            "for its exact run command and add it to ~/.tuffy/mcp.json by hand instead — see "
             "docs/configure-mcp.md."
         )
 
@@ -131,7 +131,7 @@ def _write_entries(entries: list[dict]) -> None:
 
 
 def append_server_config(config: dict) -> None:
-    """Adds one server entry to .tuffy/mcp.json, creating the file/directory
+    """Adds one server entry to ~/.tuffy/mcp.json, creating the file/directory
     if needed. Writes in the standard {"mcpServers": {"<name>": {...}}}
     shape (Claude Desktop/Code/Cursor's own format) so the file stays
     copy-pasteable into/out of other tools. Raises MCPInstallError if a
@@ -150,7 +150,7 @@ def append_server_config(config: dict) -> None:
 
 
 def remove_server_config(name: str) -> bool:
-    """Removes one server entry from .tuffy/mcp.json by name. Returns False
+    """Removes one server entry from ~/.tuffy/mcp.json by name. Returns False
     (file left untouched) if no server with that name was configured — the
     caller (`/mcp remove`) is responsible for reporting that as 'not
     found' rather than this silently no-op'ing without signal."""
