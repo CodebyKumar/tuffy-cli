@@ -248,16 +248,30 @@ def _read_key() -> str:
     return ch
 
 
+def _truncate(text: str, cols: int) -> str:
+    """Cuts plain text to `cols` visible characters, ending in an ellipsis."""
+    return text if len(text) <= cols else text[: max(cols - 1, 1)] + "…"
+
+
+def _window(index: int, total: int, rows: int, start: int) -> int:
+    """First visible option, moved the minimum needed to keep `index` in view."""
+    if total <= rows:
+        return 0
+    start = min(start, total - rows)
+    if index < start:
+        return index
+    if index >= start + rows:
+        return index - rows + 1
+    return start
+
+
 def select_one(prompt: str, options: list[str], current: str, labels: list[str] = None) -> str:
-    """Interactive arrow-key selector: Up/Down moves the cursor, Enter
-    confirms, Esc (or Ctrl-C) backs out. Starts on 'current' so the prompt
-    always shows what's active right now. Falls back to plain typed input
-    (Enter = keep current) on platforms without a raw terminal (e.g. Windows,
-    or stdin not a TTY — piped input in tests/scripts).
-    """
+    """Arrow-key selector: ↑/↓ (or k/j) moves, Enter confirms, Esc/Ctrl-C backs out
+    (KeyboardInterrupt). Starts on `current`. The list scrolls to fit the terminal
+    height and every row is cut to the width, so a redraw is always a fixed number
+    of lines. Without a raw terminal (Windows, piped stdin) it falls back to typed input."""
     shown = labels if labels is not None else options
     if not _RAW_TERMINAL_SUPPORTED or not sys.stdin.isatty():
-        # Non-interactive: print the choices first, since they may not be written down elsewhere.
         for option, label in zip(options, shown):
             marker = f"{C_SUCCESS}*{C_RESET}" if option == current else " "
             print(f"  {marker} {label}")
@@ -268,64 +282,58 @@ def select_one(prompt: str, options: list[str], current: str, labels: list[str] 
         return current
 
     index = options.index(current) if current in options else 0
+    start = 0
+    drawn = 0   # lines the last frame occupied
+
+    def erase():
+        if drawn:
+            sys.stdout.write(f"\033[{drawn}A\r")
+        sys.stdout.write("\033[J")
 
     def render():
-        # \r\n, not \n: stdin is in raw mode for the duration of the
-        # selection loop, which also disables ONLCR output translation, so a
-        # bare \n would move the cursor down without returning to column 0.
-        sys.stdout.write(f"{C_DIM}{prompt}{C_RESET}\r\n")
-        for i, (option, label) in enumerate(zip(options, shown)):
+        nonlocal start, drawn
+        size = shutil.get_terminal_size(fallback=(80, 24))
+        width = max(size.columns - 1, 10)
+        rows = max(1, min(len(options), size.lines - 3))
+        start = _window(index, len(options), rows, start)
+        lines = [f"{C_DIM}{_truncate(prompt, width)}{C_RESET}"]
+        for i in range(start, start + rows):
             selected = i == index
-            marker = f"{C_SUCCESS}{C_BOLD}❯{C_RESET}" if selected else " "
-            # Selected row: green + bold. The contrast comes from every other
-            # row being dimmed - bold alone, among full-brightness rows, was
-            # barely distinguishable.
-            row = (
-                f"{C_SUCCESS}{C_BOLD}{label}{C_RESET}" if selected
-                else f"{C_DIM}{label}{C_RESET}"
-            )
-            current_tag = f" {C_DIM}(current){C_RESET}" if option == current else ""
-            sys.stdout.write(f"  {marker} {row}{current_tag}\r\n")
+            tag = " (current)" if options[i] == current else ""
+            head = f"  {'❯' if selected else ' '} "
+            text = head + _truncate(shown[i], width - len(head) - len(tag)) + tag
+            lines.append(f"{C_SUCCESS}{C_BOLD}{text}{C_RESET}" if selected else f"{C_DIM}{text}{C_RESET}")
+        if rows < len(options):
+            lines.append(f"{C_DIM}  {start + 1}-{start + rows} of {len(options)}{C_RESET}")
+        # \r\n: raw mode turns off output newline translation.
+        erase()
+        sys.stdout.write("".join(f"\033[2K{line}\r\n" for line in lines))
         sys.stdout.flush()
+        drawn = len(lines)
 
-    def clear(n_lines: int):
-        sys.stdout.write(f"\033[{n_lines}A")
-        for _ in range(n_lines):
-            sys.stdout.write("\033[K\033[B")
-        sys.stdout.write(f"\033[{n_lines}A")
-        sys.stdout.flush()
-
-    n_lines = len(options) + 1
     fd = sys.stdin.fileno()
     old_settings = termios.tcgetattr(fd)
-    sys.stdout.write("\033[?25l")  # hide cursor
-    render()
+    sys.stdout.write("\033[?25l")
     try:
         tty.setraw(fd)
+        render()
         while True:
             key = _read_key()
-            if key == "up":
+            if key in ("up", "k"):
                 index = (index - 1) % len(options)
-            elif key == "down":
+            elif key in ("down", "j"):
                 index = (index + 1) % len(options)
             elif key == "enter":
                 break
             elif key in ("interrupt", "cancel"):
-                clear(n_lines)
-                sys.stdout.write("\033[?25h")
-                sys.stdout.flush()
+                erase()
                 raise KeyboardInterrupt
             else:
                 continue
-            clear(n_lines)
             render()
+        erase()
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
-        sys.stdout.write("\033[?25h")  # show cursor
-
-    # No "prompt: answer" echo on the way out: every caller already announces
-    # what it did with the value ("Switched to model X", "Starting in offline
-    # mode"), so echoing the choice here only duplicated the next line.
-    clear(n_lines)
-    sys.stdout.flush()
+        sys.stdout.write("\033[?25h")
+        sys.stdout.flush()
     return options[index]

@@ -139,13 +139,23 @@ class TestFullPipelineToolCall:
         ok, output = _run_silently(session, "tell me a joke")
 
         assert ok is True
-        assert "[execute] get_joke" in output
-        assert "[result]" in output
-        assert "why did the chicken cross the road" in output
+        assert "▸ get_joke" in output and "↳" in output
+        assert "[execute]" not in output     # full detail is opt-in (/trace on)
         # Compacted history: intermediates dropped, only Q + final A remain
         # (plus the system message at index 0).
         assert session.messages[-2] == {"role": "user", "content": "tell me a joke"}
         assert "chicken" in session.messages[-1]["content"]
+
+    def test_trace_on_shows_full_tool_call_lines(self, monkeypatch, clean_registry, fake_model_card):
+        monkeypatch.setenv("TUFFY_NO_AUTO_MEMORY", "1")
+        registry.register(name="get_joke", description="t", parameters={}, required=[], group="test")(lambda: "ha")
+        session = _fake_session([
+            '<think>x</think><tool_call>{"thought": "fetch", "name": "get_joke", "arguments": {}}</tool_call>',
+            "<think>y</think>Here you go.",
+        ])
+        session.trace = True
+        _, output = _run_silently(session, "joke")
+        assert "[execute] get_joke" in output and "[result]" in output
 
 
 class TestFullPipelineToolFailureDoesNotCrash:

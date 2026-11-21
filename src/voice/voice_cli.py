@@ -6,7 +6,7 @@ import sys
 import threading
 
 from src.cli.session import Session
-from src.cli.commands import handle_command
+from src.cli.repl import context_hint, dispatch, read_line
 from src.cli.turn import run_turn
 from src.cli.display import C_DIM, C_USER, C_RESET, C_WARN
 
@@ -97,8 +97,8 @@ def _speak_turn(session: Session, text: str, pipeline: SpeechPipeline, watcher: 
                 print(f"{C_DIM}[Interrupted]{C_RESET}")
 
 
-def start_voice_session(session: Session) -> None:
-    """Starts the interactive voice-based conversation loop."""
+def start_voice_session(session: Session) -> str | None:
+    """Voice loop. Returns "exit" to quit Tuffy, None to go back to text mode."""
     print(f"\n{C_DIM}Loading voice modules (Whisper STT & Piper TTS)...{C_RESET}")
 
     stt = None
@@ -126,11 +126,9 @@ def start_voice_session(session: Session) -> None:
 
         while True:
             try:
-                user_input = input(f"{C_USER}You (Enter to talk, or type) ❯{C_RESET} ")
-            except (KeyboardInterrupt, EOFError):
+                line = read_line(f"{C_USER}You (Enter to talk, or type) ❯{C_RESET} ").strip()
+            except EOFError:
                 print()
-                session.end()
-                print(f"{C_DIM}Goodbye!{C_RESET}")
                 return "exit"
 
             # Drop leftover pasted lines, or they would read as an empty Enter (start recording).
@@ -141,36 +139,18 @@ def start_voice_session(session: Session) -> None:
             except Exception:
                 pass
 
-            stripped = user_input.strip()
-
-            if stripped.startswith("/"):
-                cmd_lower = stripped.lower()
-                if cmd_lower == "/mode" or cmd_lower.startswith("/mode "):
-                    mode = cmd_lower[len("/mode"):].strip()
-                    if not mode:
-                        print(f"{C_DIM}Current mode: voice. Use '/mode text' to switch.{C_RESET}\n")
-                    elif mode == "text":
-                        print(f"{C_DIM}Switching to text mode.{C_RESET}\n")
-                        return
-                    elif mode == "voice":
-                        print(f"{C_DIM}Already in voice mode.{C_RESET}\n")
-                    else:
-                        print(f"{C_DIM}Unknown mode: {mode}. Use '/mode voice' or '/mode text'.{C_RESET}\n")
-                    continue
-
-                result = handle_command(session, stripped)
-                if result == "exit":
-                    session.end()
-                    print(f"{C_DIM}Goodbye!{C_RESET}")
-                    return "exit"
-                if result == "handled":
-                    continue
-                print(f"{C_DIM}Unknown command: {stripped}. Type /help for a list.{C_RESET}\n")
+            action = dispatch(session, line, "voice") if line else "listen"
+            if action == "exit":
+                return "exit"
+            if action == "text":
+                print(f"{C_DIM}Switching to text mode.{C_RESET}\n")
+                return None
+            if action not in ("chat", "listen"):
                 continue
-
-            text = stripped or _listen_and_transcribe(audio, stt)
+            text = line if action == "chat" else _listen_and_transcribe(audio, stt)
             if text:
                 _speak_turn(session, text, pipeline, watcher)
+                context_hint(session)
                 print()
     finally:
         session.voice_mode = False

@@ -109,7 +109,7 @@ def run_turn(session: Session, user_input: str, on_token=None, should_stop=None)
     """Runs one user turn to completion, rendering each event to stdout as
     it arrives. Returns False if generation was interrupted/failed and the
     turn was rolled back, True otherwise."""
-    renderer = _TurnRenderer()
+    renderer = _TurnRenderer(verbose=getattr(session, "trace", False))
     outcome_failed = None
 
     events = _run_turn_events(session, user_input)
@@ -172,13 +172,20 @@ def _failure_message(failure: Failed) -> str:
     return f"{C_DIM}[Generation failed: {failure.message}]{C_RESET}"
 
 
+def _one_line(value, limit: int) -> str:
+    """`value` as a single line of at most `limit` characters."""
+    text = " ".join(str(value).split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
 class _TurnRenderer:
     """Owns the spinner and the 'has AI ❯ been printed yet this turn' state
     — both turn-scoped, both used only here, instead of being split across
     Session attributes (trace_printed, active_spinner) that every other
     piece of code had to know not to touch mid-turn."""
 
-    def __init__(self):
+    def __init__(self, verbose: bool = False):
+        self.verbose = verbose      # full thought/call/result lines instead of one-line summaries
         self.spinner = Spinner()
         self.spinner.start()
         self._prompt_printed = False
@@ -191,29 +198,36 @@ class _TurnRenderer:
         else:
             print(CLEAR_LINE, end="", flush=True)
 
+    def _trace(self, line: str):
+        """Prints one permanent trace line, pausing the spinner around it."""
+        self.spinner.stop(show_prompt=False)
+        self._print_prompt_prefix()
+        print(line, flush=True)
+        self.spinner.start()
+
     def render(self, event):
         if isinstance(event, Status):
             self.spinner.set_label(event.label)
         elif isinstance(event, Thought):
-            self.spinner.stop(show_prompt=False)
-            self._print_prompt_prefix()
-            print(f"{C_BLUE}[thought] {event.text}{C_RESET}", flush=True)
-            self.spinner.start()
+            if self.verbose:
+                self._trace(f"{C_BLUE}[thought] {event.text}{C_RESET}")
         elif isinstance(event, ToolCall):
-            self.spinner.stop(show_prompt=False)
-            self._print_prompt_prefix()
-            if event.thought:
+            if self.verbose:
                 # The call's own "thought" is printed as a permanent line, not spinner text.
-                print(f"{C_BLUE}[thought] {event.thought}{C_RESET}", flush=True)
-            args_json = json.dumps(event.arguments, ensure_ascii=False)
-            print(f"{C_WARN}[execute] {event.name}({args_json}){C_RESET}", flush=True)
-            self.spinner.start()
+                if event.thought:
+                    self._trace(f"{C_BLUE}[thought] {event.thought}{C_RESET}")
+                args_json = json.dumps(event.arguments, ensure_ascii=False)
+                self._trace(f"{C_WARN}[execute] {event.name}({args_json}){C_RESET}")
+            else:
+                args = ", ".join(f"{k}={_one_line(v, 30)}" for k, v in event.arguments.items())
+                self._trace(f"{C_WARN}▸ {event.name}{C_RESET}{C_DIM}({_one_line(args, 60)}){C_RESET}")
         elif isinstance(event, ToolResult):
-            self.spinner.stop(show_prompt=False)
-            self._print_prompt_prefix()
-            color = C_USER if event.ok else C_WARN
-            print(f"{color}[result] {event.result}{C_RESET}", flush=True)
-            self.spinner.start()
+            if self.verbose:
+                self._trace(f"{C_USER if event.ok else C_WARN}[result] {event.result}{C_RESET}")
+            elif event.ok:
+                self._trace(f"{C_DIM}  ↳ {_one_line(event.result, 90)}{C_RESET}")
+            else:
+                self._trace(f"{C_WARN}  ✗ {_one_line(event.result, 90)}{C_RESET}")
         elif isinstance(event, AnswerStart):
             # A hard boundary: retire the spinner and print the prefix before any answer text, so
             # a spinner redraw cannot race with streaming tokens.
