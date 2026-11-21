@@ -1,13 +1,30 @@
-import os
-import contextlib
-import numpy as np
-import sys
-import tempfile
-import subprocess
+"""Whisper speech-to-text. The model loads once and stays resident."""
 
-from src.voice.assets import WHISPER_MODELS_DIR, ensure_whisper_model
+import contextlib
+import os
+import re
+
+import numpy as np
+
+from pathlib import Path
 
 DEFAULT_MODEL = "small.en"
+WHISPER_MODELS_DIR = Path(__file__).resolve().parent / "weights" / "whisper"
+
+
+def ensure_whisper_model(model_name: str) -> Path:
+    """Returns the cached ggml model, downloading it on first use."""
+    from pywhispercpp.utils import download_model
+
+    WHISPER_MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    expected = WHISPER_MODELS_DIR / f"ggml-{model_name}.bin"
+    if expected.exists():
+        return expected
+    return Path(download_model(model_name, download_dir=str(WHISPER_MODELS_DIR)))
+
+# What Whisper emits for silence and noise.
+_NOISE_MARKERS = re.compile(r"^[\[(*].*[\])*]$")
+_NOISE_WORDS = {"you", "thank you.", "thanks for watching!", "."}
 
 
 @contextlib.contextmanager
@@ -19,95 +36,41 @@ def suppress_stdout_stderr():
         save_stderr = os.dup(2)
         os.dup2(null_fd, 1)
         os.dup2(null_fd, 2)
-        try:
-            yield
-        finally:
-            os.dup2(save_stdout, 1)
-            os.dup2(save_stderr, 2)
-            os.close(save_stdout)
-            os.close(save_stderr)
-            os.close(null_fd)
     except Exception:
         yield
-
-
-def save_pcm_to_wav(pcm: np.ndarray, wav_path: str):
-    """Saves float32 mono PCM audio to a 16kHz mono 16-bit WAV file."""
-    # Convert float32 [-1.0, 1.0] to int16
-    int16_data = (pcm * 32767.0).clip(-32768, 32767).astype(np.int16)
-    raw_bytes = int16_data.tobytes()
-    
-    num_channels = 1
-    sample_rate = 16000
-    bytes_per_sample = 2
-    byte_rate = sample_rate * num_channels * bytes_per_sample
-    block_align = num_channels * bytes_per_sample
-    data_size = len(raw_bytes)
-    
-    header = bytearray(44)
-    header[0:4] = b"RIFF"
-    header[4:8] = (36 + data_size).to_bytes(4, "little")
-    header[8:12] = b"WAVE"
-    header[12:16] = b"fmt "
-    header[16:20] = (16).to_bytes(4, "little")  # Subchunk1Size
-    header[20:22] = (1).to_bytes(2, "little")   # AudioFormat (PCM)
-    header[22:24] = (num_channels).to_bytes(2, "little")
-    header[24:28] = (sample_rate).to_bytes(4, "little")
-    header[28:32] = (byte_rate).to_bytes(4, "little")
-    header[32:34] = (block_align).to_bytes(2, "little")
-    header[34:36] = (bytes_per_sample * 8).to_bytes(2, "little")
-    header[36:40] = b"data"
-    header[40:44] = (data_size).to_bytes(4, "little")
-    
-    with open(wav_path, "wb") as f:
-        f.write(header)
-        f.write(raw_bytes)
+        return
+    try:
+        yield
+    finally:
+        os.dup2(save_stdout, 1)
+        os.dup2(save_stderr, 2)
+        os.close(save_stdout)
+        os.close(save_stderr)
+        os.close(null_fd)
 
 
 class WhisperSTT:
     def __init__(self, model_name: str = DEFAULT_MODEL):
-        # Pre-flight check / download of model
         ensure_whisper_model(model_name)
-        self._model_name = model_name
-        self._models_dir = WHISPER_MODELS_DIR
+        from pywhispercpp.model import Model
+
+        params = {}
+        if os.path.exists("/etc/nv_tegra_release"):     # Jetson Orin: use the GPU
+            params["context_params"] = {"use_gpu": True}
+        with suppress_stdout_stderr():
+            self._model = Model(model=model_name, models_dir=str(WHISPER_MODELS_DIR), **params)
+
+    def warm(self) -> None:
+        """Runs once over silence so the first real utterance is not slow."""
+        self.transcribe(np.zeros(8000, dtype=np.float32))
 
     def transcribe(self, pcm: np.ndarray) -> str:
         """pcm: float32 mono audio at 16kHz (whisper.cpp's native rate)."""
         if pcm is None or len(pcm) == 0:
             return ""
-            
-        fd, temp_wav = tempfile.mkstemp(suffix=".wav")
-        os.close(fd)
-        
-        try:
-            save_pcm_to_wav(pcm, temp_wav)
-            
-            # Run the transcription in a helper subprocess
-            python_exe = sys.executable
-            script_dir = os.path.dirname(os.path.abspath(__file__))
-            helper_script = os.path.join(script_dir, "transcribe_helper.py")
-            
-            cmd = [
-                python_exe,
-                helper_script,
-                temp_wav,
-                self._model_name,
-                str(self._models_dir)
-            ]
-            
-            result = subprocess.run(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                check=True
-            )
-            return result.stdout.strip()
-        except Exception as e:
-            print(f"STT subprocess error: {e}", file=sys.stderr)
+        with suppress_stdout_stderr():
+            segments = self._model.transcribe(pcm.astype(np.float32), print_progress=False)
+        text = " ".join(seg.text.strip() for seg in segments).strip()
+        if _NOISE_MARKERS.match(text) or text.lower() in _NOISE_WORDS:
             return ""
-        finally:
-            try:
-                os.remove(temp_wav)
-            except OSError:
-                pass
+        return text

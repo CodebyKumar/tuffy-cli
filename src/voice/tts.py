@@ -1,13 +1,25 @@
 """Piper Text-to-Speech wrapper using piper-tts.
 """
 
+from pathlib import Path
 from typing import Iterator
 import onnxruntime as ort
 from piper import PiperVoice
 
-from src.voice.assets import ensure_piper_voice
-
 DEFAULT_VOICE = "en_US-lessac-medium"
+PIPER_MODELS_DIR = Path(__file__).resolve().parent / "weights" / "piper"
+
+
+def ensure_piper_voice(voice_id: str) -> tuple[Path, Path]:
+    """Returns the cached voice (.onnx, .onnx.json), downloading it on first use."""
+    from piper.download_voices import download_voice
+
+    PIPER_MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    onnx_path = PIPER_MODELS_DIR / f"{voice_id}.onnx"
+    json_path = PIPER_MODELS_DIR / f"{voice_id}.onnx.json"
+    if not (onnx_path.exists() and json_path.exists()):
+        download_voice(voice_id, PIPER_MODELS_DIR)
+    return onnx_path, json_path
 
 
 class PiperTTS:
