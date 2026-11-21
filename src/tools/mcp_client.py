@@ -1,17 +1,7 @@
-"""MCP client: connects to external MCP servers (stdio transport) configured
-in .tuffy/mcp.json (gitignored — see docs/configure-mcp.md) plus any
-.tuffy/skills/<name>/mcp.json, and registers each server's tools into the
-same ToolRegistry native tools use, under group="mcp:<server-name>". From the
-model's point of view an MCP tool and a native tool are indistinguishable —
-same registry, same dispatch path in src/agent.py.
-
-The MCP Python SDK is async-only (ClientSession.call_tool is a coroutine over
-an anyio stream); Tuffy's tool registry and ReAct loop are synchronous. This
-module bridges the two with one dedicated background thread running its own
-asyncio event loop, holding every server's ClientSession alive for the
-process's lifetime; each registered tool wrapper is a plain sync function
-that submits a coroutine onto that loop and blocks for the result.
-"""
+"""MCP client: connects to stdio MCP servers from .tuffy/mcp.json (and skills' mcp.json)
+and registers their tools in the same ToolRegistry as native tools (group
+"mcp:<server>"). The SDK is async; one background thread runs the event loop and each
+tool wrapper is a sync function that submits a coroutine and blocks."""
 
 import asyncio
 import json
@@ -23,20 +13,12 @@ from mcp.client.stdio import stdio_client
 
 from src.tools.registry import registry
 
-# Resolved against this package's own location, not the caller's cwd — the
-# terminal always runs with cwd == this repo's root so a relative path was
-# invisible historically, but any other consumer importing tuffy as a
-# package (e.g. tuffy-ui/backend, started from a different cwd) needs this
-# to still find the same .tuffy/mcp.json. Same fix as src/memory.py's
-# DB_DIR and src/models/registry.py's weight paths.
+# Resolved from this file, not the cwd, so other consumers find the same files.
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MCP_CONFIG_PATH = os.path.join(_REPO_ROOT, ".tuffy", "mcp.json")
 _CALL_TIMEOUT_SECONDS = 30
 
-# Every connected MCP server's own stderr (startup banners, warnings, its
-# internal logging — none of it is Tuffy's own output) goes here instead of
-# the terminal. stdout is never touched: it's the JSON-RPC wire the SDK
-# itself reads, redirecting it would break the protocol.
+# Server stderr goes here, not the terminal. stdout is the JSON-RPC wire; leave it alone.
 _LOG_DIR = os.path.join(_REPO_ROOT, "logs")
 MCP_SERVER_LOG_PATH = os.path.join(_LOG_DIR, "mcp_servers.log")
 
@@ -46,21 +28,7 @@ _connected_servers = []  # names of servers successfully connected, for /tools-a
 def _normalize_configs(data) -> list[dict]:
     """Accepts every server-config shape actually seen in the wild, so a
     snippet copied from an MCP server's README or from Claude Desktop/Code's
-    own config works in .tuffy/mcp.json unmodified:
-
-    1. The REAL standard (Claude Desktop/Code, Cursor, and virtually every
-       MCP server's own README "add to your config" snippet): an
-       {"mcpServers": {"<name>": {"command": ..., "args": [...], "env": {...}}}}
-       object keyed by server name — the name lives in the KEY, not a field
-       inside the value.
-    2. {"servers": [...]}: a bare list of {name, command, args?, env?}
-       dicts — Tuffy's own original shape, kept for backward compatibility
-       with configs already written against it (and what /mcp add writes).
-    3. A bare top-level list, same entry shape as #2.
-
-    "type": "stdio" (present in some real-world configs, including
-    Anthropic's own docs) is accepted and ignored — stdio is the only
-    transport this client supports, so the field carries no decision."""
+    own config works in .tuffy/mcp.json unmodified."""
     if isinstance(data, dict) and isinstance(data.get("mcpServers"), dict):
         return [
             {"name": name, **cfg}
@@ -185,15 +153,8 @@ class _MCPBridge:
         session = self._sessions.pop(name, None)
         if session is None:
             return
-        # Best-effort: the mcp SDK's ClientSession/stdio_client context
-        # managers don't expose a standalone close() outside their __aexit__
-        # protocol, and __aexit__ requires the exact exception-info tuple
-        # from the `async with` block that opened them - which no longer
-        # exists here (they were entered manually in _connect_one, outside
-        # any `async with`, specifically so the session could outlive that
-        # function call). Terminating the subprocess is what actually stops
-        # the server; a session/stream that never gets a clean __aexit__ is
-        # harmless - it's already unreachable garbage once popped above.
+        # Best-effort: the SDK contexts were entered manually and cannot be exited cleanly.
+        # Terminating the subprocess is what stops the server.
         transport = getattr(session, "_transport", None) or getattr(session, "_read_stream", None)
         proc = getattr(transport, "_process", None) if transport else None
         if proc is not None and proc.returncode is None:

@@ -1,11 +1,6 @@
 """Tool registration infrastructure: the decorator each tool module uses to
 expose Python functions to the model as callable tools, plus the schema
 bookkeeping needed to build the system prompt and validate tool calls.
-
-The system prompt shows the model one compact signature line per tool
-(see tool_lines()) instead of a wall of few-shot examples — the ReAct
-protocol examples live in src/prompts/templates.py and are generic, so the
-model can't parrot tool-specific example values as if they were real input.
 """
 
 import json

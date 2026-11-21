@@ -1,25 +1,5 @@
 """The ReAct loop: Thought -> Action (<tool_call>) -> Observation -> ... ->
-final Answer, expressed as one flat generator of TurnEvents.
-
-This replaces LocalAgent.run_stream's design of live-yielded tokens plus a
-final classification tuple smuggled back through StopIteration.value, driven
-by nested `yield from` chains, with side-information (thoughts, tool calls)
-pushed out through separate trace_cb/status_cb callbacks. Here everything —
-tokens, thoughts, tool calls, tool results, status, and the terminal
-outcome — is one ordered sequence of typed events. A caller just does:
-
-    for event in run_turn(provider, sampling_params, messages):
-        match event: ...
-
-No generator-internals knowledge required, and no callback wiring needed:
-what you get from iterating IS the whole story of the turn.
-
-Error handling: every failure that can end a turn — a local decode OOM, a
-provider/network failure, a tool blowing up, the model producing nothing
-usable after every guard and retry — becomes a single Failed event with a
-`kind` tag. Nothing propagates out of this generator as a raw exception
-except a genuine programming bug (which should crash loudly in development,
-not be silently swallowed)."""
+final Answer, expressed as one flat generator of TurnEvents."""
 
 import re
 
@@ -36,12 +16,8 @@ from src.vision import IMAGE_SENTINEL
 
 _MAX_TOOL_HOPS = 4
 
-# Deliberately narrow: only the clearest "I can't do X" / "I don't have
-# access to X" refusal phrasings, anchored so a legitimate answer that
-# merely discusses access/capability in passing isn't caught. False
-# negatives (a refusal phrased some other way slipping through) are fine -
-# this only needs to catch the common case observed in practice, not every
-# way a small model can decline to try.
+# Deliberately narrow: only clear "I can't do X" refusals, anchored so answers that
+# merely discuss capability are not caught. Missing some refusals is fine.
 _REFUSAL_PATTERN = re.compile(
     r"\b(i (don'?t|do not) have access to|i (can'?t|cannot) (access|see|view|read)\b"
     r"|could you (please )?(share|provide|paste|send) the)",
@@ -62,14 +38,7 @@ def _stream_one_completion(provider, sampling_params, messages, sourced_text="")
     """Drives one completion through the StreamParser. Yields events live;
     returns the final ParseResult as the return value (still consumed via
     `yield from` at exactly one call site — run_turn below — kept private to
-    this module rather than threaded through multiple frames).
-
-    Foreign-script suppression (see StreamParser) is only meaningful for the
-    small local model it was built for — offline always means a local model
-    (see main.py), so it stays guarded there; online may mean a genuinely
-    capable API model (Claude, etc.) that writes non-Latin script correctly,
-    so the guard is lifted rather than forcing every foreign-language reply
-    through the translate tool regardless of whether the model needs it."""
+    this module rather than threaded through multiple frames)."""
     parser = StreamParser(sourced_text=sourced_text, trust_foreign_script=not netmode.is_offline())
     stream = provider.stream_completion(messages, **sampling_params)
     for chunk in stream:
@@ -99,21 +68,11 @@ def run_turn(provider, sampling_params: dict, messages: list):
     turn_tool_outputs = []
     failed_tools = {}
     seen_calls = set()
-    # name -> most recent successful output, for the "you already called
-    # this tool once" nudge below. Separate from seen_calls (which is keyed
-    # on the FULL signature including arguments) - a model reflexively
-    # re-running the same tool with slightly different arguments (a
-    # reworded search query, a different-but-equivalent parameter) sails
-    # right past the exact-signature guard even though it's just as
-    # pointless as a literal repeat, since the first result usually already
-    # answers the question.
+    # tool name -> latest successful output, for the "already called this tool" nudge.
+    # Separate from seen_calls (full signature): a reworded repeat slips past that.
     tool_last_output: dict[str, str] = {}
-    # Once a tool Observation has been fed back, a degenerate/foreign reply
-    # on the very next hop means the model is spiraling against that specific
-    # context (seen in practice as a cascade of ever-shorter "thinking..."
-    # fragments) rather than needing another retry - go straight to a forced
-    # final answer instead of compounding more retry-correction prompts onto
-    # an already-troubled context.
+    # After an observation, a degenerate reply means the model is spiraling: go straight
+    # to a forced final answer instead of piling on retry prompts.
     just_saw_tool_result = False
     # Only offered once per turn - if the model still refuses after being
     # shown the tool list explicitly, repeating the same nudge won't help
@@ -190,13 +149,8 @@ def run_turn(provider, sampling_params: dict, messages: list):
                 continue
 
             if function_name not in registry.functions:
-                # A <tool_call> tag naming something that isn't a real,
-                # registered tool (blank, hallucinated, or a stray phrase
-                # like "no tool needed" echoed from prompt wording) means the
-                # model meant to skip the tool - not a failure worth
-                # surfacing as a tool-error Observation. No hardcoded phrase
-                # list: this is a purely structural "is it a real tool name"
-                # check against the live registry.
+                # A <tool_call> naming no registered tool (blank, hallucinated, "no tool needed")
+                # means the model meant to skip the tool: not an error. Purely a registry check.
                 messages.append({
                     "role": "user",
                     "content": templates.no_tool_needed_nudge(is_last_hop),
@@ -219,14 +173,8 @@ def run_turn(provider, sampling_params: dict, messages: list):
                     return
                 continue
 
-            # Not an exact repeat (that's blocked above), but the same tool
-            # NAME already ran this turn with different arguments - a
-            # genuinely different second use is legitimate (two different
-            # searches, a different offset), so the call still runs; it's
-            # only reminded, via the Observation appended after execution
-            # below, what the first call already returned - so it can't
-            # "forget" the first result and treat a near-duplicate call as
-            # if nothing had happened.
+            # Same tool, different arguments is legitimate, so it still runs; the observation
+            # appended afterwards just reminds the model what the first call returned.
             already_called_reminder = tool_last_output.get(function_name)
 
             yield Status(f"using {function_name}")

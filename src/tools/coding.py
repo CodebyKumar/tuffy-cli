@@ -2,12 +2,6 @@
 Nothing here can touch paths outside WORKSPACE_DIR or run for longer than a
 short timeout — a small local model occasionally loops or hangs a script, and
 this is a personal machine agent, not a CI runner.
-
-No git tools live here on purpose: agent_workspace/ is not its own git repo,
-so a git command run there walks up to Tuffy's own project .git instead of
-staying sandboxed — letting the agent commit changes to Tuffy's own source
-tree by accident. If workspace-scoped git is ever wanted, it needs its own
-check that agent_workspace/.git exists before running anything.
 """
 
 import shlex
@@ -41,16 +35,8 @@ def _run(args: list[str], cwd: str) -> str:
             timeout=_EXEC_TIMEOUT_SECONDS,
         )
         output = (result.stdout or "") + (result.stderr or "")
-        # A script's own traceback reports the absolute path it was
-        # invoked with (run_python resolves the bare filename to a real
-        # path before exec'ing it) - e.g. 'File "/Users/.../
-        # agent_workspace/triangle.py", line 8'. Left as-is, that absolute
-        # path leaks into the model's next tool call the same way
-        # save_to_file's old success message used to (see editing.py):
-        # the model copies what it just saw verbatim, and a bare filename
-        # tool call becomes a rejected absolute-path one. Strip the
-        # workspace prefix from output so only the bare filename a real
-        # tool call expects ever appears.
+        # Strip the workspace prefix from tracebacks: the model copies absolute paths into
+        # its next tool call, which is then rejected.
         workspace_abs = os.path.abspath(WORKSPACE_DIR)
         output = output.replace(workspace_abs + os.sep, "").replace(workspace_abs, ".")
         output = output.strip() or "(no output)"
@@ -103,14 +89,8 @@ def run_shell(command: str) -> str:
     if not parts:
         return "Empty command."
     if parts[0] not in _ALLOWED_SHELL_COMMANDS:
-        # Raise rather than return: a plain string return goes through
-        # tool_dispatch as a *successful* Observation, indistinguishable
-        # from real command output. A small model then reads the rejection
-        # text as data and can hallucinate conclusions from it (e.g. reading
-        # "'git' is not allowed" and concluding "no git repo exists") instead
-        # of surfacing the real cause. Routing through ToolExecutionError
-        # marks it as a failed call, which the model is separately
-        # instructed to read, fix, and retry from.
+        # Raise, don't return: a returned string looks like successful output and the model
+        # may draw conclusions from it. ToolExecutionError marks the call as failed.
         raise ToolExecutionError(
             f"Command '{parts[0]}' is not allowed by this sandbox's policy (not a reflection "
             f"of whether it would succeed outside the sandbox). Allowed commands: "

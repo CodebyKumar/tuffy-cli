@@ -17,12 +17,8 @@ _CONTEXT_OVERFLOW_MARKER = "exceeds n_ctx"
 
 _VISION_CAPABILITIES = {"vision", "omni"}
 
-# llama.cpp's mtmd (vision) library logs through its own native callbacks —
-# separate from the main llama log — and by default dumps the entire rendered
-# prompt (add_text: ...) and clip loader spam straight into the chat output.
-# Install a no-op callback on every native logger. The callback object must
-# stay referenced at module level or ctypes garbage-collects it and the next
-# native log call crashes.
+# Silence mtmd's native logging (it dumps whole prompts). Keep the callback referenced
+# at module level or ctypes garbage-collects it and the next log call crashes.
 _NULL_LOG_CALLBACK = llama_cpp.llama_log_callback(lambda level, text, user_data: None)
 
 
@@ -127,35 +123,17 @@ class LlamaCppProvider(LLMProvider):
     def stream_completion(self, messages: list, **sampling_params):
         params = sampling_params or self.sampling_params
         try:
-            # Held for the generator's full lifetime (release happens when
-            # the caller finishes iterating or abandons/GCs the generator),
-            # not just around creating it - create_chat_completion(stream=True)
-            # doesn't touch the model until the first next() pulls a token,
-            # so the lock has to wrap the actual iteration below it.
+            # Held for the generator's whole lifetime: the model is not touched until the first next().
             with self.inference_lock:
                 stream = self.llm.create_chat_completion(messages=messages, stream=True, **params)
                 yield from stream
         except RuntimeError as e:
-            # llama-cpp-python raises a bare RuntimeError from its C bindings
-            # when llama.cpp's decode call returns a negative status — most
-            # commonly -3, which the upstream project documents as "failed
-            # to find a KV cache slot", i.e. out of memory. This is the only
-            # place in the codebase allowed to translate a bare RuntimeError
-            # into that diagnosis, because this is the only place that knows
-            # for certain the RuntimeError actually came from llama.cpp's
-            # decode path rather than from unrelated code (e.g. a tool)
-            # further up the call stack.
+            # A bare RuntimeError from the decode call (usually -3, no KV cache slot) means out of
+            # memory. Only this layer knows it came from llama.cpp, so it is translated here.
             raise OutOfMemoryError(str(e)) from e
         except ValueError as e:
-            # llama-cpp-python's chat handler raises a bare ValueError
-            # ("Prompt exceeds n_ctx: X > Y") when the assembled prompt is
-            # too long for the model's context window - observed in
-            # practice when a degenerate reply loop (the model repeating a
-            # near-identical paragraph across several ReAct hops within one
-            # turn) grows the in-flight message list past the limit faster
-            # than trim_history's between-turn eviction can catch it. Left
-            # untranslated this crashes the whole process (a raw traceback,
-            # session gone) instead of ending just the one turn.
+            # A bare ValueError ("Prompt exceeds n_ctx") would crash the process; translate it so
+            # only this turn ends.
             if _CONTEXT_OVERFLOW_MARKER in str(e):
                 raise ContextOverflowError(str(e)) from e
             raise

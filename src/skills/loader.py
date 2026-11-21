@@ -1,22 +1,4 @@
-"""Skills: droppable capability packs under ./.tuffy/skills/<name>/.
-
-A skill is a directory containing:
-  SKILL.md    required. YAML frontmatter (name, description) + a markdown
-              body of guidance (when/how to use this skill). Only the
-              one-line description is injected into the system prompt by
-              default — the full body is fetched on demand via the
-              'read_skill' tool, so installing many skills doesn't bloat
-              every turn's prompt the way inlining all of them would.
-  tools.py    optional. Plain @registry.register(...) functions, exactly
-              like src/tools/*.py — auto-imported at startup, so a skill can
-              ship its own tools with zero new mechanism to learn.
-  mcp.json    optional. One MCP server config this skill wants connected
-              (see src/tools/mcp_client.py) — merged into the client's server
-              list at startup.
-
-Nothing here executes untrusted code beyond what the user already put in
-their own ./.tuffy/skills/ directory — same trust boundary as src/tools/*.py.
-"""
+"""Skills: droppable capability packs under ./.tuffy/skills/<name>/."""
 
 import importlib.util
 import json
@@ -24,12 +6,7 @@ import os
 
 import yaml
 
-# Resolved against this package's own location, not the caller's cwd — the
-# terminal always runs with cwd == this repo's root so a relative path was
-# invisible historically, but any other consumer importing tuffy as a
-# package (e.g. tuffy-ui/backend, started from a different cwd) needs this
-# to still find the same .tuffy/skills/. Same fix as src/memory.py's
-# DB_DIR and src/tools/mcp_client.py's MCP_CONFIG_PATH.
+# Resolved from this file, not the cwd, so other consumers find the same files.
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SKILLS_DIR = os.path.join(_REPO_ROOT, ".tuffy", "skills")
 

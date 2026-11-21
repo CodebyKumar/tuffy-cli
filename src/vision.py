@@ -1,23 +1,5 @@
 """Vision pipeline: gets an image (from an existing file path, or a freshly
 captured webcam frame) in front of a vision-capable model.
-
-llama.cpp's multimodal support (via Llava15ChatHandler, wired in src/agent.py
-for any model whose model card declares 'vision'/'omni' capability) expects
-the image as an OpenAI-style {"type": "image_url", "image_url": {"url": ...}}
-content block on a *user* message, not as plain tool-output text. So both
-tools here don't return the image itself - they encode it to a base64 data
-URI and return a sentinel-prefixed string (IMAGE_SENTINEL + real file path +
-"\n" + data URI). src/agent.py's _execute_tool_call recognizes the sentinel,
-tells the model the real path in the observation (so it never has to guess or
-invent one), and attaches the image itself to the next user turn via
-ModelAgent.attach_image — instead of feeding either as ordinary tool-output
-text.
-
-capture_image is a real tool (registered with the tool registry) so the
-model itself can decide to take a photo. Sending an image by typing a path
-in the chat is handled directly in main.py's input loop, ahead of the tool
-registry, since that's a user action rather than a model tool call - it
-calls encode_image_to_data_uri the same way.
 """
 
 import base64

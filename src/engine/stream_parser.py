@@ -1,24 +1,4 @@
-"""Incremental scanner that turns a raw token stream into typed events.
-
-Watches for '<think>...</think>' and '<tool_call>...</tool_call>' wherever
-they appear in the stream — not just as literal first bytes — and only holds
-back the shortest possible tail that could still be the start of one of
-those tags, so plain text reaches the caller as early as possible.
-
-Also guards against two known small-model failure modes:
-  - a leaked chat-role token opening the reply ("user", "assistant") instead
-    of real content — see _DEGENERATE_PREFIX_PATTERN.
-  - hand-written foreign script (the model can't render some scripts
-    reliably; such text is only trusted when it came out of a tool this
-    turn, e.g. via translate).
-
-Returns a ParseResult summarizing what happened; live text/thought events are
-yielded through the same generator as they're recognized, so callers get
-both a live feed and a final classification without relying on
-StopIteration.value smuggling (unlike the previous implementation, callers
-here just iterate — do not need `yield from` chained through multiple
-frames to get the summary. See TurnEngine for the actual chaining, done
-once, in one place)."""
+"""Incremental scanner that turns a raw token stream into typed events."""
 
 import re
 from dataclasses import dataclass, field
@@ -37,23 +17,13 @@ _FINAL_RESPONSE_CLOSE = "</final_response>"
 
 _TAG_OPENS = (_THINK_OPEN, _TOOL_CALL_OPEN, _FINAL_RESPONSE_OPEN)
 
-# Scripts the model cannot write reliably itself (Greek/Cyrillic through
-# Indic through CJK). Symbols, punctuation and emoji are deliberately outside
-# these ranges. Text in these scripts is only trusted when it came out of a
-# tool (i.e. the translate tool) this turn.
+# Scripts the small model cannot write reliably; trusted only when a tool (translate)
+# produced them this turn. Symbols, punctuation and emoji are outside these ranges.
 _FOREIGN_SCRIPT_PATTERN = re.compile(r"[Ͱ-῿⺀-퟿]")
 
-# A known small-model failure mode: the reply starts with a leaked chat-role
-# token — either the ENTIRE reply is just the bare word (sometimes with
-# trailing whitespace/punctuation), or the role word leaks as a prefix
-# before the model recovers and continues with real content a line later
-# ("user\nI'm Tuffy, ..."). Both come from the same cause: the PROTOCOL
-# EXAMPLES block's literal "User:"/"Assistant:" lines pull the next-token
-# distribution onto a role-label token right at the start of generation.
-# Empty output is the same failure (nothing was said at all). Deliberately
-# anchored to the START of the reply and requires a line break or full-string
-# match after the role word, so a real answer that merely CONTAINS "user"
-# (e.g. "as a user, you can...") is never touched.
+# Small-model failure: the reply is just a leaked chat-role word, or starts with one
+# ("user\nI'm Tuffy..."), because the PROTOCOL EXAMPLES contain "User:"/"Assistant:".
+# Anchored to the start and a line break so "as a user, you can..." is never touched.
 _DEGENERATE_PREFIX_PATTERN = re.compile(
     r"^(user|assistant|system)([\s:.,!?]*$|\s*\n)", re.IGNORECASE
 )
@@ -67,13 +37,8 @@ def is_degenerate_reply(text: str) -> bool:
     stripped = text.strip()
     return (
         not stripped
-        # A reply with no word characters at all ("...", "…", "?!") is
-        # filler, not an answer. Small models sometimes emit a bare "..."
-        # and stop — and if that ever gets SAVED as an assistant turn, it
-        # poisons every later prompt (episodic retrieval re-injects
-        # "Assistant: ..." as an example the model then parrots, a
-        # self-reinforcing loop observed in practice). Treat it exactly
-        # like an empty reply: suppress and retry.
+        # A reply with no word characters ("...", "?!") is filler: treat it as empty. If saved,
+        # episodic retrieval would re-inject it and the model would parrot it.
         or not _WORD_CHAR.search(stripped)
         or bool(_DEGENERATE_PREFIX_PATTERN.match(stripped))
     )
@@ -109,12 +74,8 @@ class StreamParser:
     held back and get the final ParseResult."""
 
     def __init__(self, sourced_text: str = "", trust_foreign_script: bool = False):
-        # trust_foreign_script is True for capable API models (Claude, etc.)
-        # that CAN write non-Latin script correctly - the suppression below
-        # exists for the small local model's real failure mode, not theirs.
-        # See src/engine/turn_engine.py, which sets this from live network
-        # mode: online (an API model may be driving) trusts it, offline
-        # (always a local model - see main.py) keeps the guard on.
+        # trust_foreign_script is True online (API models can write non-Latin script); the
+        # guard targets the small local model. turn_engine sets it from the network mode.
         self._trust_foreign_script = trust_foreign_script
         self._sourced_text = sourced_text
         self._pending = ""
@@ -140,10 +101,8 @@ class StreamParser:
             return
         if not self._flushed_anything:
             self._pending_start += text
-            # A filler line ("...") before the real answer is dropped here,
-            # while it's still held back and unshown — once real content has
-            # been flushed to the screen it can't be un-shown, so this is
-            # the only safe point to do it.
+            # Drop a filler line before the real answer while it is still held back; once
+            # flushed to the screen it cannot be un-shown.
             self._pending_start = strip_leading_filler_lines(self._pending_start)
             has_content = bool(self._pending_start.strip())
             if (not has_content or "\n" not in self._pending_start) and \
@@ -205,10 +164,7 @@ class StreamParser:
             if self._in_final_response:
                 close_idx = self._pending.find(_FINAL_RESPONSE_CLOSE)
                 if close_idx == -1:
-                    # Hold back only the shortest tail that could still be
-                    # the start of the closing tag - same trick as the
-                    # opener scan below, so real content streams live
-                    # instead of waiting for the whole answer to buffer.
+                    # Hold back only the shortest tail that could start the closing tag, so content streams live.
                     safe_len = len(self._pending)
                     for k in range(min(len(_FINAL_RESPONSE_CLOSE), len(self._pending)), 0, -1):
                         if self._pending[-k:] == _FINAL_RESPONSE_CLOSE[:k]:
@@ -240,11 +196,8 @@ class StreamParser:
                 break
 
             first_idx = min(candidates)
-            # Text before ANY tag (<think>, <tool_call>, or <final_response>
-            # itself) still goes through the old buffered path (degenerate-
-            # start detection etc.) - only content INSIDE <final_response>
-            # gets the new unbuffered treatment, applied separately once
-            # _in_final_response is set below.
+            # Text before any tag takes the buffered path; only content inside <final_response>
+            # is streamed unbuffered.
             self._flush(self._pending[:first_idx], events)
             if self._suppressed:
                 break
@@ -270,21 +223,12 @@ class StreamParser:
         events = []
 
         if self._in_think:
-            # Generation was cut off mid-thought (hit max_tokens, provider
-            # truncated, ...). The old implementation let this fall through
-            # to the generic "leftover pending text" flush below, which
-            # passed it through the same degenerate/foreign-script guards as
-            # real answer text and could show raw, never-meant-to-be-seen
-            # chain-of-thought to the user as if it were the final answer.
-            # A <think> block is never answer text, closed or not — drop it
-            # and trace it as a (possibly incomplete) thought instead.
+            # Generation was cut off mid-thought. A <think> block is never answer text, closed or
+            # not: drop it and trace it as a thought.
             think_text = self._pending.strip()
             if think_text:
                 events.append(Thought(think_text))
-            # Also strip it from full_text (used for history storage and the
-            # tool-call regex) - _THINK_PATTERN below only matches CLOSED
-            # <think>...</think> pairs, so an unclosed one would otherwise
-            # survive into what gets saved as the assistant's turn.
+            # Also strip it from full_text; _THINK_PATTERN only matches closed pairs.
             open_idx = self._full_text.rfind(_THINK_OPEN)
             if open_idx != -1:
                 self._full_text = self._full_text[:open_idx]
@@ -293,12 +237,7 @@ class StreamParser:
             self._dropped_unclosed_think = True
 
         if self._in_final_response:
-            # Generation ended before the closing tag arrived (EOS/stop-
-            # string cut it short, or a length cap hit mid-answer) - the
-            # tag opened, so this IS the answer; flush whatever's left of
-            # it as-is rather than losing it or routing it back through
-            # the buffered/degenerate-holdback path meant for un-tagged
-            # text.
+            # The closing tag never arrived but the tag opened, so flush what is left as the answer.
             self._flush_final_response(self._pending, events)
             self._pending = ""
             self._in_final_response = False
@@ -317,10 +256,7 @@ class StreamParser:
 
         final_response_match = _FINAL_RESPONSE_PATTERN.search(self._full_text)
         if final_response_match:
-            # The model used the tag: that's the authoritative answer text,
-            # regardless of whatever else surrounds it (a stray sentence
-            # before/after the tag some small models occasionally still
-            # emit is deliberately NOT included - the tag is the contract).
+            # The tag is the contract: its content is the answer, whatever surrounds it.
             full_text = final_response_match.group(1).strip()
         else:
             full_text = _THINK_PATTERN.sub("", self._full_text).strip()
@@ -332,13 +268,8 @@ class StreamParser:
                 full_text = full_text[open_idx + len(_FINAL_RESPONSE_OPEN):].strip()
 
         if not self._tool_call_found:
-            # Mirror the live-stream cleanup in what gets SAVED as the
-            # assistant's turn: drop leading filler lines, and if the whole
-            # reply was filler ("...") flag it degenerate so the engine
-            # retries instead of persisting it — a saved "Assistant: ..."
-            # turn gets re-injected by episodic retrieval into every later
-            # prompt and teaches the model to answer "..." (self-reinforcing
-            # pollution loop, observed in practice with a 2B local model).
+            # Apply the same filler cleanup to the saved turn, and flag an all-filler reply as
+            # degenerate so the engine retries instead of persisting it.
             full_text = strip_leading_filler_lines(full_text).strip()
             if full_text and not _WORD_CHAR.search(full_text):
                 full_text = ""
@@ -352,14 +283,8 @@ class StreamParser:
             if match:
                 tool_call_json = match.group(1).strip()
             else:
-                # The model opened <tool_call> but the closing tag never
-                # arrived (EOS/stop-string cut generation short). The JSON
-                # payload itself is often complete anyway — hand whatever
-                # followed the opening tag to the tool-call parser, which
-                # knows how to dig a JSON object out of surrounding noise.
-                # Without this, tool_call_json stays None and the model gets
-                # a useless "not valid JSON (char 0)" error for a call that
-                # was actually 99% well-formed.
+                # The closing tag never arrived but the JSON is often complete: let the tool-call
+                # parser dig it out instead of reporting a useless "not valid JSON".
                 _, _, tail = self._full_text.partition(_TOOL_CALL_OPEN)
                 tool_call_json = tail.strip() or None
 

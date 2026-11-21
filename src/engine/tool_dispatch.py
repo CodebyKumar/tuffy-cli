@@ -1,14 +1,5 @@
-"""Parses and executes one ReAct tool call. The one rule that matters here:
-NOTHING a tool does is allowed to escape this module as a raw exception —
-every failure becomes a ToolExecutionError so a buggy tool (including a
-third-party MCP tool the developer doesn't control) degrades to a normal
-failed-observation the model can see and react to, instead of killing the
-whole Tuffy process.
-
-The previous implementation only caught TypeError here; any other exception
-type (ValueError, KeyError, a network error from an MCP tool, ...) propagated
-all the way past the turn loop and crashed the session. That gap is the
-reason this module exists as its own file with its own test coverage."""
+"""Parses and executes one ReAct tool call. Nothing a tool does may escape as a raw
+exception: every failure becomes a ToolExecutionError the model can see and retry."""
 
 import inspect
 import json
@@ -30,15 +21,7 @@ _JSON_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
 
 def parse_tool_call(tool_call_json: str) -> tuple[str, dict, str]:
     """Returns (function_name, arguments, thought). Raises ToolExecutionError
-    if no JSON object can be recovered or the tool name is missing/placeholder.
-
-    Deliberately forgiving about the payload's surroundings: small local
-    models wrap the JSON in prefix chatter, forget the closing tag (the
-    stream parser already recovers that case), or trail off after the
-    object. As long as one parseable JSON object is in there, the call runs;
-    the error message always restates the exact expected format, since the
-    model reads it as an Observation and needs something actionable to
-    self-correct with — 'not valid JSON (char 0)' taught it nothing."""
+    if no JSON object can be recovered or the tool name is missing/placeholder."""
     text = (tool_call_json or "").strip()
     if not text:
         raise ToolExecutionError(f"the <tool_call> tag was empty — {_EXPECTED_FORMAT}")
@@ -118,12 +101,8 @@ def execute(function_name: str, function_args: dict, thought: str) -> tuple[list
     try:
         tool_output = func(**sanitized_args)
     except Exception as e:
-        # Catch-all is deliberate: a tool raising ANY exception — a bad
-        # argument value that passes the signature check but fails inside,
-        # a network error from an MCP-backed tool, a bug in tool code we
-        # don't control — must come back as a failed observation the model
-        # can see and retry from, not an unhandled exception that unwinds
-        # past the engine and kills the session.
+        # Catch-all on purpose: any tool exception must return as a failed observation the
+        # model can retry from, not unwind past the engine and kill the session.
         raise ToolExecutionError(f"'{function_name}' failed: {e}", tool_name=function_name)
 
     if not isinstance(tool_output, str):

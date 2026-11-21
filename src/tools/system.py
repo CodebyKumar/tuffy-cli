@@ -1,12 +1,6 @@
 """System tools: live host-machine resource stats and process listing. Use
 these for questions about THIS machine's hardware/performance, never for
-general knowledge (that's research.py's web_search).
-
-get_system_stats' GPU metric is the one platform-sensitive part of this
-module (everything else goes through psutil, which is already
-cross-platform): it dispatches by OS/hardware rather than assuming macOS,
-since this agent also runs on Linux hosts and Jetson Orin boards (see
-scripts/setup_jetson.sh) where 'system_profiler' doesn't exist."""
+general knowledge (that's research.py's web_search)."""
 
 import json
 import os

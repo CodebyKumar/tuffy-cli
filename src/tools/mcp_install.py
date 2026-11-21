@@ -1,16 +1,5 @@
 """Resolves a GitHub repo URL to an MCP server config (name/command/args) and
 writes it into .tuffy/mcp.json, for the `/mcp add <github-url>` CLI command.
-
-Covers the two shapes almost every real-world MCP server on GitHub actually
-takes: an npm package (has a package.json with a `bin` entry, launched via
-`npx -y <package-name>` straight from the npm registry, no clone needed) or a
-Python package (has a pyproject.toml with a console-script entry point,
-launched via `uvx <package-name>`). Deliberately does NOT clone the repo and
-run its build/install scripts — arbitrary-repo code execution during
-"just add a server" is a real risk this stays away from; if a repo doesn't
-fit one of those two well-known, registry-published shapes, resolution fails
-with a message telling the user to add it to .tuffy/mcp.json by hand instead
-(see docs/configure-mcp.md), rather than guessing at a shell command.
 """
 
 import json

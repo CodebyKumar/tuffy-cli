@@ -1,11 +1,5 @@
-"""Error taxonomy for the turn engine. Every failure that can end a turn is
-one of these, or src.llm.base.ProviderError (the existing contract API
-providers already raise for rate limits/network/auth failures) — never a
-bare/ambient exception type sniffed by name (the old code guessed
-'RuntimeError == llama.cpp OOM', which silently miscategorized any other
-RuntimeError raised anywhere in the call tree, including from a tool).
-Provider adapters and the tool dispatcher are responsible for translating
-whatever they catch into one of these before it leaves them."""
+"""Error taxonomy for the turn engine: every failure that ends a turn is one of these
+or src.llm.base.ProviderError. Adapters and the dispatcher translate what they catch."""
 
 
 class TurnError(Exception):

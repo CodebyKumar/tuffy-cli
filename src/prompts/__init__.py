@@ -1,13 +1,4 @@
-"""Single entry point for everything prompt-related.
-
-- personas.yaml   - static persona/system-prompt presets (edit this to change tone/rules).
-- templates.py    - Python-built prompt fragments (self-model, runtime context,
-                    ReAct observation framing, error messages).
-
-src/agent.py and main.py only ever call build_system_prompt() / the
-templates.* functions from this package — they never construct or hold a raw
-prompt string themselves.
-"""
+"""Single entry point for everything prompt-related."""
 
 import os
 import yaml

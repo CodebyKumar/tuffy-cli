@@ -1,17 +1,7 @@
 """The interface src/agent.py's ReAct loop drives, regardless of what's
 actually generating text underneath it. Both methods are shaped after
 llama.cpp's own create_chat_completion, since that's the lowest common
-denominator every adapter has to normalize to:
-
-  complete(messages=[...], **sampling_params) -> {"choices": [{"message":
-      {"content": "..."}}]}
-  stream_completion(messages=[...], **sampling_params) -> iterator of
-      {"choices": [{"delta": {"content": "..."}}]} chunks
-
-Every concrete provider (llama_cpp_provider.py, openai_compatible_provider.py,
-...) implements exactly these two methods plus load()/unload() lifecycle
-hooks. src/agent.py never imports llama_cpp or an HTTP client directly — it
-only ever calls through this interface.
+denominator every adapter has to normalize to.
 """
 
 import threading
@@ -28,13 +18,8 @@ class ProviderError(Exception):
 class LLMProvider(ABC):
     def __init__(self, model_card: dict):
         self.model_card = model_card
-        # llama.cpp's model object isn't safely callable from concurrent
-        # requests (see TurnHealth's docstring in src/cli/session.py for the
-        # prior-incident context). The terminal REPL never needed a guard
-        # because it's structurally single-call-site; a backend process
-        # (multiple WS/REST handlers, elastimem's background completions)
-        # is not. Every subclass's complete()/stream_completion() must hold
-        # this lock for the duration of its call into the underlying model.
+        # llama.cpp's model is not safe under concurrent calls (backend handlers, elastimem's
+        # background completions). Subclasses must hold this lock for the whole call.
         self.inference_lock = threading.Lock()
 
     @abstractmethod

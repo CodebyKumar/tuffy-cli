@@ -52,26 +52,11 @@ def print_logo():
     print(_BANNER)
 
 
-# --- block layout ------------------------------------------------------
-#
-# Every slash command prints one or more "blocks": an optional heading, then
-# either name/description rows (a list of things you can type) or label/value
-# rows (details of one thing). The helpers below are the only place that
-# decides padding, separators, and color, so /help, /models, /tools, /skills,
-# /mcp, /status, /memory and /network info all come out looking like one
-# program instead of nine.
-#
-# Color roles, applied consistently by these helpers:
-#   blue + bold   section headings
-#   green         identifiers the user can type (commands, model ids, tool
-#                 names) and success confirmations
-#   yellow        warnings, usage errors, unavailable states
-#   dim           labels, hints, and secondary text
-#   default       descriptions and values
-#
-# Names are padded to a width the caller passes in, so a caller with several
-# blocks can align them all to one shared column (see column_width) rather
-# than letting each block pick its own and look ragged next to the others.
+# --- block layout ---
+# Every slash command prints blocks of name/description or label/value rows; these
+# helpers alone decide padding, separators and color so all commands look alike.
+# Colors: blue+bold headings, green identifiers and success, yellow warnings,
+# dim labels and hints. Callers pass a shared name width (see column_width).
 
 _GUTTER = "  "   # separates a padded name/label from its description/value
 
@@ -116,14 +101,7 @@ def print_fields(fields, width: int = None, indent: str = "  "):
 
 
 def rate_limits_line(limits: dict) -> str:
-    """Renders whichever published rate limits a model card actually carries.
-
-    Providers don't all publish the same set — some quote per-minute limits
-    only, some add daily caps — so this formats the keys that are present
-    instead of requiring all four and raising KeyError on a card with fewer.
-    Lives here, next to the other formatting, because both the startup block
-    and '/models info' render the same figures and had drifted into two
-    copies of this loop."""
+    """Renders whichever published rate limits a model card actually carries."""
     labels = [
         ("requests_per_minute", "req/min"),
         ("requests_per_day", "req/day"),
@@ -137,13 +115,7 @@ def rate_limits_line(limits: dict) -> str:
 def print_session_info(model_card: dict, vision: bool, network_mode: str):
     """Printed once, after the logo and after the model has finished loading:
     what this session is running, as one key/value block in the same shape
-    every command uses, then a pointer to /help.
-
-    One block rather than the previous run of prose lines ("Starting in X
-    mode.", "Ready: <model> (vision on)", a bare limits line, "Active model:
-    <model> (vision)") — those repeated the model name twice, put the network
-    mode a blank line away from everything it affects, and left the reader
-    scanning four different sentence shapes for four facts."""
+    every command uses, then a pointer to /help."""
     fields = [
         ("mode", network_mode),
         ("model", model_card["name"]),
@@ -256,20 +228,7 @@ def _read_key() -> str:
     which sets it once for the whole selection loop rather than per key),
     resolving arrow-key escape sequences ('\\x1b[A'/'\\x1b[B') to 'up'/'down'
     and a bare Escape to 'cancel'. Falls back to the raw character for
-    anything else (Enter, Ctrl-C, plain letters).
-
-    A bare Esc and an arrow key start with the same byte, so the two are told
-    apart by whether anything follows: with raw mode's VMIN/VTIME left at the
-    defaults a lone Esc would block the next read forever waiting for the rest
-    of a sequence that never comes, so the continuation bytes are read only if
-    select() says they are already there.
-
-    Reads go through os.read on the raw file descriptor, never
-    sys.stdin.read: sys.stdin is buffered, so reading one character off it
-    pulls the whole available block into Python's own buffer, leaving the fd
-    empty. select() then reports "nothing pending" for an arrow key whose
-    '[B' tail is already buffered in userspace, and every arrow press would be
-    treated as Esc."""
+    anything else (Enter, Ctrl-C, plain letters)."""
     fd = sys.stdin.fileno()
     ch = os.read(fd, 1).decode(errors="ignore")
     if ch == "\x1b":
@@ -295,23 +254,10 @@ def select_one(prompt: str, options: list[str], current: str, labels: list[str] 
     always shows what's active right now. Falls back to plain typed input
     (Enter = keep current) on platforms without a raw terminal (e.g. Windows,
     or stdin not a TTY — piped input in tests/scripts).
-
-    Esc raises KeyboardInterrupt, the same exit Ctrl-C already took, so a
-    caller has one "the user backed out" path to handle rather than a
-    sentinel return value that every call site would have to remember to
-    check against a real choice.
-
-    `options` are the values returned; `labels`, when given, are what is shown
-    for each one (same length, same order). That split is what lets a caller
-    select on a short value (a model id) while displaying a whole row of
-    columns for it - the selector never has to know what the columns mean.
     """
     shown = labels if labels is not None else options
     if not _RAW_TERMINAL_SUPPORTED or not sys.stdin.isatty():
-        # Non-interactive: print the choices before asking, since the
-        # caller's list may be the only place they are written down. The
-        # prompt itself is not repeated above the list - only the input line
-        # carries it, with the current value as the Enter-to-keep default.
+        # Non-interactive: print the choices first, since they may not be written down elsewhere.
         for option, label in zip(options, shown):
             marker = f"{C_SUCCESS}*{C_RESET}" if option == current else " "
             print(f"  {marker} {label}")

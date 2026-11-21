@@ -15,13 +15,8 @@ def safe_workspace_path(filename: str) -> str:
     candidate = os.path.normpath(os.path.join(WORKSPACE_DIR, filename))
     workspace_abs = os.path.abspath(WORKSPACE_DIR)
     if not os.path.abspath(candidate).startswith(workspace_abs + os.sep) and os.path.abspath(candidate) != workspace_abs:
-        # Small models reliably hallucinate a plausible-looking absolute
-        # path ('/home/user/scratch/foo.py') despite the tool description
-        # saying "bare filename" - observed in practice to burn multiple
-        # retry hops before landing on the right form. Naming the exact
-        # corrected value inline (not just describing the rule) gives the
-        # model something to literally copy on retry instead of guessing
-        # again.
+        # Small models invent absolute paths; naming the corrected value gives them
+        # something to copy on retry.
         suggestion = os.path.basename(filename.rstrip("/\\")) or "file.txt"
         raise ValueError(
             f"Filename '{filename}' escapes the workspace directory — use a bare filename with "
@@ -45,11 +40,7 @@ def save_to_file(filename: str, file_content: str) -> str:
         file_path = safe_workspace_path(filename)
         with open(file_path, "w", encoding="utf-8") as f:
             f.write(file_content)
-        # Echo back the bare filename the model gave, never the resolved
-        # absolute path - observed in practice to contaminate the model's
-        # NEXT tool call, which would copy the full echoed path back in
-        # (e.g. run_python) and trip the same workspace-escape rejection
-        # save_to_file itself just succeeded past.
+        # Echo the bare filename, not the resolved path: the model copies it into the next call.
         return f"Successfully wrote content to '{filename}'."
     except Exception as e:
         return f"File operation failed: {str(e)}"

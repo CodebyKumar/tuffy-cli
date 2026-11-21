@@ -2,12 +2,6 @@
 or a local server (vLLM, Ollama's OpenAI-compat endpoint) that speaks the same
 JSON shape. One adapter covers all of them via provider_config's base_url +
 api_key_env + model_name — no provider-specific SDK, just requests.
-
-The API key is read from the environment variable named in provider_config at
-load() time only; it is never written to disk, logged, or echoed back in any
-tool output or trace. If it's not already exported in the shell, load() falls
-back to reading it from a .env file in the repo root (KEY=value per line) —
-a real exported var always takes precedence.
 """
 
 import json
@@ -68,10 +62,7 @@ class OpenAICompatibleProvider(LLMProvider):
         }
 
     def _payload(self, messages: list, stream: bool, sampling_params: dict) -> dict:
-        # Translate the small set of sampling knobs this codebase actually
-        # uses onto OpenAI's chat-completions field names; anything a local
-        # model card set that OpenAI's API doesn't understand (mirostat_*,
-        # tfs_z, etc.) is silently dropped rather than sent and rejected.
+        # Map the sampling knobs onto OpenAI field names; drop the ones it does not understand.
         allowed = {
             "temperature", "top_p", "max_tokens", "presence_penalty",
             "frequency_penalty", "stop", "seed",
