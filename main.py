@@ -101,7 +101,7 @@ def main():
     memory.reconfigure_for_model(model_card, static_prompt_tokens=static_tokens)
 
     if not args.voice:
-        print_session_info(model_card, session.agent.supports_vision, netmode.get_mode())
+        print_session_info()
     repl.run(session, voice=args.voice)
 
 

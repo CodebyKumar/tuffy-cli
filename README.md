@@ -4,6 +4,12 @@ Tuffy is a direct, capable personal AI agent. It can run fully offline on local 
 or switch to any OpenAI-compatible API model — same tools, same chat loop, same `/models`
 command either way.
 
+**Install (macOS and Linux):** [scripts/install.sh](https://raw.githubusercontent.com/CodebyKumar/tuffy-cli/main/scripts/install.sh)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/CodebyKumar/tuffy-cli/main/scripts/install.sh | bash
+```
+
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design rationale, [src/README.md](src/README.md)
 for a map of every package, and [docs/](docs/) for step-by-step configuration guides (models,
 MCP servers, skills, tools). Most folders below have their own README with more detail.

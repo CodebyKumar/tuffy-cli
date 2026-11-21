@@ -112,22 +112,8 @@ def rate_limits_line(limits: dict) -> str:
     return ", ".join(parts)
 
 
-def print_session_info(model_card: dict, vision: bool, network_mode: str):
-    """Printed once, after the logo and after the model has finished loading:
-    what this session is running, as one key/value block in the same shape
-    every command uses, then a pointer to /help."""
-    fields = [
-        ("mode", network_mode),
-        ("model", model_card["name"]),
-        ("provider", model_card["provider"]),
-        ("vision", "on" if vision else "off"),
-    ]
-    if model_card.get("context_length"):
-        fields.append(("context", f"{model_card['context_length']:,} tok"))
-    limits = rate_limits_line(model_card.get("rate_limits") or {})
-    if limits:
-        fields.append(("rate limits", limits))
-    print_fields(fields)
+def print_session_info():
+    """Printed once, after the logo and the model has loaded."""
     print(f"{C_DIM}Type /help to see everything Tuffy can do.{C_RESET}\n")
 
 
