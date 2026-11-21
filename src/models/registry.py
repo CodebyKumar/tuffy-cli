@@ -7,12 +7,7 @@ list and switch models.
 
 import os
 
-# Model card 'path'/'mmproj_path' values are written as repo-relative strings
-# (e.g. 'src/models/weights/...') in src/models/configs/. The terminal only
-# ever runs with cwd == this repo's root, so that was invisible historically,
-# but any other consumer importing tuffy as a package (e.g. tuffy-ui/backend,
-# started from a different cwd) needs these resolved to real paths — resolve
-# against this package's own location, not the caller's cwd.
+# Card paths are repo-relative; resolve them from this file, not the cwd.
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
@@ -97,13 +92,9 @@ SAMPLING_PARAM_DEFAULTS = {
 # text is implicit for every model; the rest describe extra modalities.
 KNOWN_CAPABILITIES = {"text", "vision", "audio", "omni"}
 
-# Which src/llm/*_provider.py adapter loads a card whose "provider" field
-# matches. "llama_cpp" is a local gguf model (today's only kind);
-# "openai_compatible" is any OpenAI-wire-format HTTP API (OpenAI itself,
-# Groq, Together, OpenRouter, a local vLLM/Ollama OpenAI-compat server, etc);
-# "anthropic" is Claude via Anthropic's own Messages API (different wire
-# format from OpenAI's — see src/llm/anthropic_provider.py).
-KNOWN_PROVIDERS = {"llama_cpp", "openai_compatible", "anthropic"}
+# Which src/llm/*_provider.py adapter loads a card: "llama_cpp" (local gguf),
+# or "openai_compatible" (any OpenAI-format API).
+KNOWN_PROVIDERS = {"llama_cpp", "openai_compatible"}
 
 
 class ModelRegistry:
@@ -134,49 +125,6 @@ class ModelRegistry:
         uniformly for local gguf models and API-provider models — /models and
         the switch logic in main.py never branch on this; only the src/llm/
         adapter picked by 'provider' cares which fields it reads.
-
-        model_id: unique key shown in the /models picker (and accepted directly as
-            '/models <id>'), e.g. 'qwen3vl-2b-instruct-q4km' or 'gpt-oss-120b-groq'.
-            Kept fully qualified (family + size + variant +
-            quant, or family + size + provider name) so distinct variants never collide.
-        name: human-readable full model card name, e.g.
-            'Qwen3-VL 2B Instruct (Q4_K_M)'.
-        family: base model family, e.g. 'Qwen3-VL' or 'GPT-4o'.
-        quantization: quantization scheme, e.g. 'Q4_K_M'; 'none' for a full-precision
-            local model or an API model where quantization isn't user-visible.
-        capabilities: subset of KNOWN_CAPABILITIES this model supports. 'omni'
-            means the model natively handles combined text/audio/vision I/O.
-        provider: one of KNOWN_PROVIDERS — which src/llm/ adapter loads this card.
-        path: (llama_cpp only) filesystem path to the model's own subfolder under
-            src/models/weights/<model_id>/, e.g.
-            'src/models/weights/qwen3vl-2b-instruct-q4km/Qwen3VL-2B-Instruct-Q4_K_M.gguf'.
-            Every model gets its own subfolder so multi-file models (a language
-            model plus an mmproj/clip projector, LoRA adapters, etc.) never mix
-            files between models. Unused for API providers.
-        mmproj_path: (llama_cpp only) path to the CLIP/vision projector .gguf
-            ("mmproj") file, required by llama.cpp to actually run vision input.
-            Only meaningful when 'vision' or 'omni' is in capabilities.
-        context_length: native max context length the model was trained/tuned for.
-        parameters: parameter count, e.g. '2B'. May be None/unknown for API models.
-        license: model license, e.g. 'Apache-2.0'.
-        source: where the weights/model came from, e.g. a Hugging Face repo id
-            or the API provider's own model catalog page.
-        description: free-text model card notes (strengths, intended use, etc.).
-        load_params: (llama_cpp only) overrides merged over LOAD_PARAM_DEFAULTS
-            for Llama.__init__.
-        sampling_params: overrides merged over SAMPLING_PARAM_DEFAULTS — used by
-            both providers (temperature, max_tokens, etc. are common concepts;
-            an adapter ignores any keys it can't map onto its own API).
-        provider_config: (openai_compatible only) dict of
-            {"base_url": ..., "api_key_env": "OPENAI_API_KEY", "model_name": "gpt-4o-mini"}.
-            api_key_env names an environment variable read at load time — the
-            key itself is never stored in the model card or written to disk.
-        rate_limits: (openai_compatible only, optional) dict of
-            {"requests_per_minute", "requests_per_day", "tokens_per_minute",
-            "tokens_per_day"} as published by the provider (e.g. Groq's model
-            page). Metadata only, shown in /models info and the post-load
-            banner — nothing in this codebase enforces or throttles against
-            these; the provider's own API returns 429 if you exceed them.
         """
         unknown_caps = set(capabilities) - KNOWN_CAPABILITIES
         if unknown_caps:
@@ -190,11 +138,6 @@ class ModelRegistry:
             missing = [k for k in ("base_url", "api_key_env", "model_name") if k not in cfg]
             if missing:
                 raise ValueError(f"Model '{model_id}' uses provider 'openai_compatible' but provider_config is missing {missing}.")
-        if provider == "anthropic":
-            cfg = provider_config or {}
-            missing = [k for k in ("api_key_env", "model_name") if k not in cfg]
-            if missing:
-                raise ValueError(f"Model '{model_id}' uses provider 'anthropic' but provider_config is missing {missing}.")
 
         self.models[model_id] = {
             "id": model_id,

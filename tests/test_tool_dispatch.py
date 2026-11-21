@@ -12,20 +12,6 @@ from src.engine.errors import ToolExecutionError
 from src.tools.registry import registry
 
 
-@pytest.fixture
-def clean_registry():
-    """Tools register themselves at import time into the module-level
-    singleton; save/restore around each test so registering a fake tool
-    here doesn't leak into other tests or the real app."""
-    saved_functions = dict(registry.functions)
-    saved_schemas = list(registry.schemas)
-    saved_groups = dict(registry.groups)
-    yield registry
-    registry.functions = saved_functions
-    registry.schemas = saved_schemas
-    registry.groups = saved_groups
-
-
 def _register(name, func, required=None):
     registry.register(
         name=name,
@@ -184,3 +170,37 @@ class TestCallSignature:
         sig1 = tool_dispatch.call_signature("foo", {"a": 1})
         sig2 = tool_dispatch.call_signature("foo", {"a": 2})
         assert sig1 != sig2
+
+
+def _register_in_group(name, group):
+    registry.register(
+        name=name,
+        description="test tool",
+        parameters={},
+        required=[],
+        group=group,
+    )(lambda: "ok")
+
+
+class TestUnregisterGroup:
+    def test_removes_only_matching_group(self, clean_registry):
+        _register_in_group("scheduler_list_tasks", "mcp:scheduler")
+        _register_in_group("scheduler_add_task", "mcp:scheduler")
+        _register_in_group("everything_echo", "mcp:everything")
+
+        removed = registry.unregister_group("mcp:scheduler")
+
+        assert set(removed) == {"scheduler_list_tasks", "scheduler_add_task"}
+        assert "scheduler_list_tasks" not in registry.functions
+        assert "scheduler_add_task" not in registry.functions
+        assert "everything_echo" in registry.functions
+        assert not any(s["function"]["name"].startswith("scheduler_") for s in registry.schemas)
+
+    def test_unknown_group_returns_empty_list_and_changes_nothing(self, clean_registry):
+        _register_in_group("everything_echo", "mcp:everything")
+        before = dict(registry.functions)
+
+        removed = registry.unregister_group("mcp:does-not-exist")
+
+        assert removed == []
+        assert registry.functions == before

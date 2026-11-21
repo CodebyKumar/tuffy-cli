@@ -105,7 +105,7 @@ main.py's input loop ── if it starts with "/" ──▶ src/cli/commands.han
         │ (else: a normal chat message)
         ▼
 src/cli/turn.run_turn()
-        │  1. memory.mem.build_context() builds an Elastimem context plan for this input
+        │  1. memory.mem.context() builds an Elastimem Context for this input
         │  2. session.system_message(context_plan=plan) rebuilds the system prompt fresh
         │     (src/prompts.build_system_prompt: identity + tools + skills +
         │      memory/episodic sections + session summaries + lessons)
@@ -136,7 +136,7 @@ src/cli/turn.py post-processing
         │  - compact_turn(): drops this turn's tool-call/observation
         │    intermediates from history (the final answer already carries
         │    what they contributed)
-        │  - memory.mem.record_turn(): hands the turn to Elastimem, which runs a
+        │  - memory.mem.record(): hands the turn to Elastimem, which runs a
         │    validated background reflection pass that may write new facts
         │    (never to src/identity.py)
 ```
@@ -208,7 +208,7 @@ the adapter constructed from the card does.
 
 **Memory** (`src/memory.py`) — a thin adapter wrapping the external **Elastimem** library (a
 SQLite-backed facts/episodic/lessons store, `data/memory/tuffy.db`). Two write paths funnel
-through it: the `remember`/`recall` tools, and Elastimem's own background worker (fact
+through it: the `remember`/`memory_search` tools, and Elastimem's own background worker (fact
 extraction, session summarization) fed by `attach_llm()`. `reconfigure_for_model()` must be
 called on every model load/switch so Elastimem's context-token budgets track the active model's
 real `context_length` instead of staying pinned to the import-time default; `clear_memory()`
@@ -250,11 +250,11 @@ a `/models` switch), and structurally incapable of being written by the reflecti
 
 | Module | Responsibility |
 |---|---|
-| `assets.py` | Resolves, downloads, and caches local Whisper and Piper model assets inside the repository under `src/voice/weights/`. |
 | `audio.py` | Handles microphone recording and speaker playback, with automatic ALSA/macOS command-line tool fallbacks for complete compatibility on Jetson Orin Nano. |
-| `stt.py` | Performs Speech-to-Text transcription on captured mono float32 PCM using `pywhispercpp`. |
-| `tts.py` | Performs Text-to-Speech synthesis on response text using `piper-tts`, generating mono PCM16 chunks. |
-| `voice_cli.py` | Runs the main voice interactive loop, orchestrating audio capture, STT, LLM streaming, response cleaning, and real-time playback with Enter-key interrupt monitoring. |
+| `stt.py` | Speech-to-Text using `pywhispercpp`; downloads/caches the Whisper model under `src/voice/weights/`, loads it once and keeps it resident. |
+| `pipeline.py` | Speak path: sentence segmenter, then a synthesis thread and a playback thread that overlap with each other and with LLM generation; `stop()` is the barge-in cut. |
+| `tts.py` | Text-to-Speech using `piper-tts` (voice cached under `src/voice/weights/`), generating mono PCM16 chunks. |
+| `voice_cli.py` | Runs the main voice interactive loop, listening (mic capture that ends on a pause), STT, then an LLM turn whose answer tokens are fed to `pipeline.py` as they stream; Enter interrupts generation and speech. |
 
 `main.py` itself only does two things: startup wiring (skill discovery, MCP connection) and the
 top-level input loop (read a line, dispatch to a command or a chat turn).

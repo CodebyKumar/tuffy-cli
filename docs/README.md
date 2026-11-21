@@ -4,8 +4,8 @@ Configuration guides for extending and running Tuffy. This folder is meant to do
 source for a future docs site (e.g. GitHub Pages) — plain markdown, one topic per file, no
 build step required to read it today.
 
-- [configure-models.md](configure-models.md) - register a local, OpenAI-compatible, or Anthropic model
-- [configure-voice.md](configure-voice.md) - voice mode: Whisper STT, the Piper/Maya TTS engines, weights
+- [configure-models.md](configure-models.md) - register a local or OpenAI-compatible (Groq) model
+- [configure-voice.md](configure-voice.md) - voice mode: Whisper STT, Piper TTS, weights
 - [configure-mcp.md](configure-mcp.md) - connect external MCP servers
 - [configure-skills.md](configure-skills.md) - author a skill (guidance + optional tools/MCP)
 - [configure-tools.md](configure-tools.md) - write a new native tool

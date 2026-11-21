@@ -1,16 +1,60 @@
-"""Regression test for unbounded accumulation of model-switch notices found
-in the pre-redesign audit: every /models switch used to append a new
-'[Model switched from ... ]' system message to history, and since
-trim_history's pairing logic only evicts consecutive user/assistant pairs, a
-lone injected system message was never eligible for eviction - a long
-session with N switches accumulated N of these forever.
+"""Session bookkeeping: TurnHealth and model-switch notices."""
 
-Session.switch_model itself needs a real model to load (out of scope for a
-unit test), so this exercises the exact same filter-then-append logic in
-isolation against a plain message list, matching what src/cli/session.py's
-switch_model does line for line."""
-
+from src.cli.session import TurnHealth
 from src.cli.session import _MODEL_SWITCH_TAG
+
+
+def test_no_turns_yet():
+    health = TurnHealth()
+    assert health.summary() == "no turns yet"
+    assert health.consecutive_failures() == 0
+    assert not health.should_nudge()
+
+
+def test_all_successes_no_nudge():
+    health = TurnHealth()
+    for _ in range(5):
+        health.record(None)
+    assert health.consecutive_failures() == 0
+    assert not health.should_nudge()
+    assert "5/5" in health.summary()
+
+
+def test_consecutive_failures_trigger_nudge_at_threshold():
+    health = TurnHealth()
+    health.record("oom")
+    health.record("oom")
+    assert not health.should_nudge()
+    health.record("provider")
+    assert health.should_nudge()
+    assert health.consecutive_failures() == 3
+
+
+def test_a_success_breaks_the_failure_streak():
+    health = TurnHealth()
+    health.record("oom")
+    health.record("oom")
+    health.record(None)
+    assert health.consecutive_failures() == 0
+    assert not health.should_nudge()
+
+
+def test_reset_clears_history_across_a_model_switch():
+    health = TurnHealth()
+    health.record("oom")
+    health.record("oom")
+    health.record("oom")
+    assert health.should_nudge()
+    health.reset()
+    assert health.consecutive_failures() == 0
+    assert health.summary() == "no turns yet"
+
+
+def test_window_is_bounded_not_unbounded_memory():
+    health = TurnHealth()
+    for _ in range(1000):
+        health.record(None)
+    assert len(health._outcomes) <= 10
 
 
 def _apply_switch_notice(messages: list, old_model_id: str, model_id: str) -> list:

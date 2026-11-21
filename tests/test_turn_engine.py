@@ -17,17 +17,6 @@ from src.tools.registry import registry
 from tests.fakes import FakeProvider
 
 
-@pytest.fixture
-def clean_registry():
-    saved_functions = dict(registry.functions)
-    saved_schemas = list(registry.schemas)
-    saved_groups = dict(registry.groups)
-    yield registry
-    registry.functions = saved_functions
-    registry.schemas = saved_schemas
-    registry.groups = saved_groups
-
-
 def _register(name, func, required=None):
     registry.register(
         name=name,

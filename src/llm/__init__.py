@@ -6,13 +6,11 @@ LLMProvider and adding its name to src.models.registry.KNOWN_PROVIDERS."""
 from src.llm.base import LLMProvider
 from src.llm.llama_cpp_provider import LlamaCppProvider
 from src.llm.openai_compatible_provider import OpenAICompatibleProvider
-from src.llm.anthropic_provider import AnthropicProvider
 
 # Maps a model card's "provider" field to the adapter class that loads it.
 PROVIDERS = {
     "llama_cpp": LlamaCppProvider,
     "openai_compatible": OpenAICompatibleProvider,
-    "anthropic": AnthropicProvider,
 }
 
 

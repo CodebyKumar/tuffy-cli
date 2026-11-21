@@ -20,11 +20,9 @@ MARKER_FILE=".venv/.tuffy_cuda_ready"
 # against pypi.jetson-ai-lab.io/jp6/{cu126,cu128,cu129}/+simple/onnxruntime-gpu/:
 # all three publish cp310, cu129 additionally publishes cp312, and none of them
 # publish cp311. So 3.10 is what works regardless of which CUDA set this board
-# resolves to below, and 3.11 - what the repo's .python-version asks for, which
-# is right on a laptop - would leave this machine with no GPU onnxruntime at
-# all. Every uv call below passes --python explicitly, which outranks the
-# .python-version file. pyproject's requires-python is >=3.10, so 3.10 is a
-# valid resolve target for the rest of the dependency set.
+# resolves to below; 3.11 would leave this machine with no GPU onnxruntime at all.
+# Every uv call below passes --python explicitly. pyproject's requires-python is
+# >=3.10, so 3.10 is a valid target for the rest of the dependencies.
 PYTHON_VERSION="3.10"
 
 echo "======================================"
@@ -357,10 +355,8 @@ fi
 
 source .venv/bin/activate
 
-# .env is gitignored and holds ANTHROPIC_API_KEY / GROQ_API_KEY / MAYA_API_KEY
-# plus the optional ELASTIMEM_TIER override. main.py reads it directly (no
-# shell export needed), and DEFAULT_MODEL is now an Anthropic card, so seed
-# the file from the template rather than leaving the user to discover it.
+# .env is gitignored and holds GROQ_API_KEY plus the optional ELASTIMEM_TIER
+# override; main.py reads it directly. Seed it from the template.
 if [[ ! -f .env && -f .env.example ]]; then
     cp .env.example .env
     echo

@@ -1,26 +1,12 @@
-"""The agent's self-model: static facts about what Tuffy IS, owned entirely
-by code and the active model card. This is deliberately NOT part of
-long-term memory (data/memory/) — an LLM reflection pass must never write
-here, because a small model cannot reliably tell "a fact about the user" from
-"a fact I just said about myself" (it kept storing its own model name/role/
-purpose into the user's profile). Identity is fixed; memory is learned.
-
-src/prompts/templates.py's self_model() renders this into the system prompt.
-"""
+"""The agent's self-model: fixed facts about what Tuffy is, owned by code and the model
+card. Not part of long-term memory: a small model confuses facts about itself with
+facts about the user. Rendered into the system prompt by templates.self_model()."""
 
 AGENT_NAME = "Tuffy"
 AGENT_TAGLINE = "a tool-using AI agent"
 
-# Keys that must never be written into user memory by the automatic fact
-# extractor (elastimem's background extraction, passed in as reserved_keys
-# when src/memory.py opens the store) — these describe the agent itself,
-# not the user, no matter what phrasing they show up under.
-#
-# Deliberately excludes bare "name"/"role"/"title": those are legitimate
-# facts ABOUT THE USER too (the user's own name, job title, etc.), so a blanket
-# ban would reject real profile data. The agent/assistant/ai/model-prefixed
-# and framework/hardware-specific variants are unambiguous, so those are safe
-# to always reject.
+# Keys the fact extractor must never store: they describe the agent, not the user.
+# Bare "name"/"role"/"title" are excluded because they are legitimate user facts.
 RESERVED_IDENTITY_KEYS = {
     "model", "hardware", "framework", "capabilities", "llm", "identity",
     "who_i_am", "agent_name", "agent_role", "agent_purpose", "agent_model",
@@ -28,11 +14,7 @@ RESERVED_IDENTITY_KEYS = {
     "ai_name", "ai_model", "ai_role",
 }
 
-# Keys that are conversation-transcript shaped rather than fact shaped — a
-# small extractor model sometimes echoes the raw exchange back as if the
-# transcript itself were a "fact" ({"user_message": "...", "assistant_reply":
-# "..."}). These describe an EXCHANGE, not a durable fact about the user, so
-# they're rejected regardless of value.
+# Transcript-shaped keys: a small extractor sometimes echoes the exchange as a "fact".
 _TRANSCRIPT_KEY_MARKERS = (
     "user", "assistant", "message", "reply", "replied", "response",
     "responded", "said", "says", "conversation", "exchange", "dialogue",
@@ -44,11 +26,7 @@ def is_transcript_key(normalized_key: str) -> bool:
     parts = normalized_key.split("_")
     return any(part in _TRANSCRIPT_KEY_MARKERS for part in parts)
 
-# Substrings that mark a VALUE as describing the agent rather than the user,
-# regardless of which key it's filed under (a small model files "I'm a local
-# AI agent" under plain "role", "purpose", "title" just as often as under an
-# agent_-prefixed key). Deliberately provider-agnostic — these must keep
-# matching regardless of which model or backend is currently loaded.
+# Value substrings that mark a fact as about the agent, whatever key it is filed under.
 _SELF_REFERENTIAL_VALUE_MARKERS = (
     "i'm tuffy", "i am tuffy", "local ai agent", "ai agent", "language model",
     "i run on", "running locally", "large language model",
@@ -66,7 +44,6 @@ def is_self_referential_value(value: str) -> bool:
 _PROVIDER_LABELS = {
     "llama_cpp": "running locally",
     "openai_compatible": "via API",
-    "anthropic": "via Anthropic API",
 }
 
 

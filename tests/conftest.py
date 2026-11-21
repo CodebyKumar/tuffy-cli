@@ -9,4 +9,16 @@ downloads a model on a cold clone is a test suite that fails in CI.
 
 import os
 
+import pytest
+
+from src.tools.registry import registry
+
 os.environ.setdefault("TUFFY_SKIP_EMBEDDER_PREWARM", "1")
+
+
+@pytest.fixture
+def clean_registry():
+    """Tools register into a module-level singleton; restore it after each test."""
+    saved = (dict(registry.functions), list(registry.schemas), dict(registry.groups))
+    yield registry
+    registry.functions, registry.schemas, registry.groups = saved

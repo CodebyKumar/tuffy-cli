@@ -111,19 +111,18 @@ pip install -r pyproject.toml
 ```
 
 ### 3. Pick a model
-Seven model cards ship registered: two local Qwen3-VL builds
-([local.py](src/models/configs/local.py)), two Groq-hosted models
-([api.py](src/models/configs/api.py)), and three Claude models
-([anthropic.py](src/models/configs/anthropic.py)). Open the `/models` picker to switch between
+Five model cards ship registered: two local Qwen3-VL builds
+([local.py](src/models/configs/local.py)) and three Groq-hosted models
+([api.py](src/models/configs/api.py): GPT-OSS 120B, GPT-OSS 20B, Qwen3.8 27B). Open the `/models` picker to switch between
 them, or `/models default` to persist one as your startup choice.
 
-Out of the box the default is `claude-haiku-4-5-anthropic`, so a capable model drives both the
+Out of the box the default is `gpt-oss-120b-groq`, so a capable model drives both the
 agent loop and memory's background fact extraction. If it can't load — no key, no network — startup
 falls back to the local `qwen3vl-2b-instruct-q4km` rather than refusing to run, which is what lets
 Tuffy work fully offline with zero configuration.
 
 Two things you supply yourself:
-- **API keys**, in `.env` at the repo root (`ANTHROPIC_API_KEY=...`, `GROQ_API_KEY=...`). The
+- **API keys**, in `.env` at the repo root (`GROQ_API_KEY=...`). The
   providers read that file automatically if the variable isn't already exported, so no manual
   `export` is needed. `.env` is gitignored.
 - **Local weight files**, under `src/models/weights/<model_id>/`. That directory is gitignored
@@ -194,7 +193,7 @@ bash scripts/setup_jetson.sh --voice
 What it does, in order:
 - installs `uv` and the apt build/audio deps (`cmake`, `ninja`, `libportaudio2`, `libsndfile1`,
   `alsa-utils`) if they're missing;
-- creates a **Python 3.10** venv - not the 3.11 in `.python-version`, because 3.10 is the one
+- creates a **Python 3.10** venv, because 3.10 is the one
   interpreter every jetson-ai-lab wheel set builds `onnxruntime-gpu` for (cp311 exists nowhere on
   that index), and that package is what gives both Piper TTS and memory's fastembed embedder GPU
   execution;
@@ -203,8 +202,7 @@ What it does, in order:
 - source-builds `llama-cpp-python` and `pywhispercpp` with CUDA for SM 8.7 (a wheel built on
   another machine won't have Jetson's GPU backend) - this is the slow part, ~20–30 min;
 - installs `onnxruntime-gpu` from the jetson-ai-lab index matching this board's JetPack/CUDA;
-- seeds `.env` from `.env.example` so there's a place to put `ANTHROPIC_API_KEY` / `GROQ_API_KEY` /
-  `MAYA_API_KEY`;
+- seeds `.env` from `.env.example` so there's a place to put `GROQ_API_KEY`;
 - checks that the local model weights are present and warns (without blocking) if they aren't -
   they're gitignored, so git never carries them and the script never downloads them; put
   `Qwen3VL-2B-Instruct-Q4_K_M.gguf` and the shared Q8_0 vision projector under
@@ -250,7 +248,7 @@ src/
   cli/                  Interactive terminal chat: banner, spinner, slash commands, turn loop
   engine/               Provider-agnostic ReAct tool-calling loop (turn_engine, stream_parser, tool_dispatch)
   identity.py           Fixed self-model (name, capabilities) — never LLM-written
-  memory.py             Elastimem-backed long-term memory (facts/episodic/lessons) + the `remember`/`recall` tools
+  memory.py             Elastimem-backed long-term memory (facts/episodic/lessons) + the `remember`/`memory_search` tools
   embedder.py           First-run setup for memory's semantic-recall embedding model (cache location, startup prewarm, offline gate)
   network_mode.py       Live online/offline mode for the process (read by models, tools, memory, voice)
   settings.py           Persisted user settings (.tuffy/settings.json) — default model id

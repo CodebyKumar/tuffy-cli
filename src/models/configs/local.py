@@ -22,11 +22,7 @@ registry.register(
     source="Qwen/Qwen3-VL-2B-Instruct",
     description="Small instruction-tuned vision-language model; used as Tuffy's default local model.",
     load_params={
-        # Doubled from 4096: Tuffy's system prompt (persona + tool catalog)
-        # already costs ~2500-2600 tokens, leaving elastimem's memory
-        # sections (facts/episodic/sessions/lessons combined) only ~400
-        # tokens of budget at 4096 - too tight for meaningful recall on any
-        # of those sections. 8192 leaves ~4500 tokens for memory instead.
+        # Doubled from 4096: the system prompt costs ~2600 tokens, which left memory ~400.
         "n_ctx": 8192,
         # Keep n_batch small: bigger batches inflate the Metal compute buffer
         # and starve an 8GB machine into llama_decode -3 failures. The mtmd
@@ -44,35 +40,16 @@ registry.register(
         # every time a question repeated; a little temperature plus repeat
         # penalty keeps answers fresh without derailing tool-call syntax.
         "temperature": 0.3,
-        # 1.1 alone was observed to NOT be enough to break a strong
-        # repetition attractor in this 2B model - a live session saw it
-        # regenerate one identical paragraph 25+ times in a single answer
-        # with no EOS and no stop-string match, eventually overflowing the
-        # context window and crashing the process. Raised repeat_penalty,
-        # and added frequency_penalty (llama-cpp-python's
-        # create_chat_completion has no repeat_last_n window control at
-        # this API level - frequency_penalty is the real, valid knob that
-        # scales with how often a token has already recurred, which is what
-        # actually helps against a whole-paragraph-length repeat).
-        # max_tokens below is the hard backstop regardless of whether
-        # tuning fully prevents the next one.
+        # 1.1 alone did not break a repetition loop in this 2B model (one paragraph repeated
+        # 25+ times until the context overflowed). Higher repeat_penalty plus frequency_penalty
+        # helps; max_tokens below is the hard backstop.
         "repeat_penalty": 1.3,
         "frequency_penalty": 0.4,
-        # Hard ceiling on one answer's length. Without this, a degenerate
-        # repetition loop has nothing to stop it except the context window
-        # itself filling up (see above) - that's a crash, not a bounded
-        # failure. 600 tokens is generous for the 250-word soft limit the
-        # system prompt asks for (LENGTH section) while still capping worst
-        # case well short of n_ctx.
+        # Hard ceiling on one answer, so a repetition loop cannot run until n_ctx fills.
+        # 600 is generous for the prompt's 250-word soft limit.
         "max_tokens": 600,
-        # The chat template's eos_token (<|im_end|>) is what should stop
-        # generation, but a small quantized model occasionally drifts past it
-        # and starts emitting the literal text of the NEXT turn's role marker
-        # ("<|im_start|>user\n...") as if it were still answering — the
-        # observed symptom is a reply that's just the bare word "user". These
-        # stop strings are a text-level backstop: the moment any of them
-        # appears, llama.cpp cuts generation instead of letting it continue
-        # into a leaked template fragment.
+        # Text-level backstop: a small quantized model sometimes drifts past <|im_end|> and
+        # emits the next role marker (symptom: a reply that is just "user").
         "stop": ["<|im_start|>", "<|im_end|>"],
     },
 )
@@ -91,11 +68,7 @@ registry.register(
     source="Qwen/Qwen3-VL-2B-Instruct",
     description="Small instruction-tuned vision-language model; used as Tuffy's default local model.",
     load_params={
-        # Doubled from 4096: Tuffy's system prompt (persona + tool catalog)
-        # already costs ~2500-2600 tokens, leaving elastimem's memory
-        # sections (facts/episodic/sessions/lessons combined) only ~400
-        # tokens of budget at 4096 - too tight for meaningful recall on any
-        # of those sections. 8192 leaves ~4500 tokens for memory instead.
+        # Doubled from 4096: the system prompt costs ~2600 tokens, which left memory ~400.
         "n_ctx": 8192,
         # Keep n_batch small: bigger batches inflate the Metal compute buffer
         # and starve an 8GB machine into llama_decode -3 failures. The mtmd
@@ -113,35 +86,16 @@ registry.register(
         # every time a question repeated; a little temperature plus repeat
         # penalty keeps answers fresh without derailing tool-call syntax.
         "temperature": 0.3,
-        # 1.1 alone was observed to NOT be enough to break a strong
-        # repetition attractor in this 2B model - a live session saw it
-        # regenerate one identical paragraph 25+ times in a single answer
-        # with no EOS and no stop-string match, eventually overflowing the
-        # context window and crashing the process. Raised repeat_penalty,
-        # and added frequency_penalty (llama-cpp-python's
-        # create_chat_completion has no repeat_last_n window control at
-        # this API level - frequency_penalty is the real, valid knob that
-        # scales with how often a token has already recurred, which is what
-        # actually helps against a whole-paragraph-length repeat).
-        # max_tokens below is the hard backstop regardless of whether
-        # tuning fully prevents the next one.
+        # 1.1 alone did not break a repetition loop in this 2B model (one paragraph repeated
+        # 25+ times until the context overflowed). Higher repeat_penalty plus frequency_penalty
+        # helps; max_tokens below is the hard backstop.
         "repeat_penalty": 1.3,
         "frequency_penalty": 0.4,
-        # Hard ceiling on one answer's length. Without this, a degenerate
-        # repetition loop has nothing to stop it except the context window
-        # itself filling up (see above) - that's a crash, not a bounded
-        # failure. 600 tokens is generous for the 250-word soft limit the
-        # system prompt asks for (LENGTH section) while still capping worst
-        # case well short of n_ctx.
+        # Hard ceiling on one answer, so a repetition loop cannot run until n_ctx fills.
+        # 600 is generous for the prompt's 250-word soft limit.
         "max_tokens": 600,
-        # The chat template's eos_token (<|im_end|>) is what should stop
-        # generation, but a small quantized model occasionally drifts past it
-        # and starts emitting the literal text of the NEXT turn's role marker
-        # ("<|im_start|>user\n...") as if it were still answering — the
-        # observed symptom is a reply that's just the bare word "user". These
-        # stop strings are a text-level backstop: the moment any of them
-        # appears, llama.cpp cuts generation instead of letting it continue
-        # into a leaked template fragment.
+        # Text-level backstop: a small quantized model sometimes drifts past <|im_end|> and
+        # emits the next role marker (symptom: a reply that is just "user").
         "stop": ["<|im_start|>", "<|im_end|>"],
     },
 )

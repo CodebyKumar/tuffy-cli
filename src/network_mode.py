@@ -2,10 +2,6 @@
 main.py) and changeable at runtime via '/network online|offline'. Persisted
 choice lives in .tuffy/settings.json (src/settings.py); this module only
 holds the in-memory value everything else reads during the session.
-
-Offline means: only local (llama_cpp) models may be active, and
-network-dependent tools (web_search, translate) refuse to run - see
-src/tools/research.py and src/prompts/templates.py's tool filtering.
 """
 
 _current_mode = "online"

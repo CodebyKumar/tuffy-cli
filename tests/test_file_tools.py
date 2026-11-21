@@ -1,14 +1,46 @@
-"""save_to_file/edit_file must never echo the resolved absolute workspace
-path back to the model - only the bare filename it was given. A live session
-showed the model copying an echoed absolute path into its NEXT tool call,
-which then got rejected by safe_workspace_path's escape check, burning
-retry hops on a problem the tool's own success message caused."""
+"""Workspace file tools: run_shell/run_python and save_to_file/edit_file never leak absolute paths."""
 
 import os
 
 import pytest
 
+from src.engine.errors import ToolExecutionError
+from src.tools import coding, editing
+from src.tools.coding import run_python, run_shell
 from src.tools import editing
+
+
+def test_disallowed_command_raises_tool_execution_error():
+    with pytest.raises(ToolExecutionError) as exc_info:
+        run_shell("git status")
+    assert "git" in str(exc_info.value)
+    assert "not allowed" in str(exc_info.value)
+
+
+def test_allowed_command_still_returns_plain_string():
+    result = run_shell("pwd")
+    assert isinstance(result, str)
+    assert result.startswith("exit code")
+
+
+class TestRunPythonOutputSanitization:
+    @pytest.fixture(autouse=True)
+    def isolated_workspace(self, tmp_path, monkeypatch):
+        workspace = str(tmp_path / "agent_workspace")
+        monkeypatch.setattr(editing, "WORKSPACE_DIR", workspace)
+        monkeypatch.setattr(coding, "WORKSPACE_DIR", workspace)
+
+    def test_traceback_absolute_path_is_stripped_to_bare_filename(self):
+        editing.save_to_file("broken.py", "def f(:\n    pass\n")  # syntax error
+        result = run_python("broken.py")
+        assert os.path.abspath(editing.WORKSPACE_DIR) not in result
+        assert "broken.py" in result
+
+    def test_successful_run_output_unaffected(self):
+        editing.save_to_file("hello.py", "print('hi')")
+        result = run_python("hello.py")
+        assert "exit code 0" in result
+        assert "hi" in result
 
 
 @pytest.fixture
