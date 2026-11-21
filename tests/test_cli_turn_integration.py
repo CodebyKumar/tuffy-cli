@@ -29,7 +29,7 @@ _FAKE_MODEL_ID = "fake-test-model"
 
 @pytest.fixture(autouse=True)
 def isolated_memory_db(tmp_path, monkeypatch):
-    """run_turn calls memory.mem.record_turn()/build_context() on the
+    """run_turn calls memory.mem.record()/context() on the
     module-level singleton, which points at the REAL ./data/memory/tuffy.db.
     Without this fixture, every test turn here gets persisted into the
     user's actual memory database — junk turns like 'do the broken thing'
@@ -42,17 +42,6 @@ def isolated_memory_db(tmp_path, monkeypatch):
     monkeypatch.setattr(memory, "mem", isolated)
     yield
     isolated.close()
-
-
-@pytest.fixture
-def clean_registry():
-    saved_functions = dict(registry.functions)
-    saved_schemas = list(registry.schemas)
-    saved_groups = dict(registry.groups)
-    yield registry
-    registry.functions = saved_functions
-    registry.schemas = saved_schemas
-    registry.groups = saved_groups
 
 
 @pytest.fixture
@@ -206,3 +195,28 @@ class TestFullPipelineFailure:
         # the old implementation - so only the conversational tail matters
         # here.)
         assert session.messages[1:] == conversation_before
+
+
+class TestRunTurnVoiceHooks:
+    """The run_turn hooks voice mode uses."""
+
+    def _run(self, session, **hooks):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            return run_turn(session, "hi", **hooks)
+
+    def test_on_token_receives_the_streamed_answer(self, monkeypatch, fake_model_card):
+        monkeypatch.setenv("TUFFY_NO_AUTO_MEMORY", "1")
+        tokens = []
+        session = _fake_session(["<think>x</think>Hello! How can I help you today?"])
+        assert self._run(session, on_token=tokens.append) is True
+        assert "".join(tokens) == "Hello! How can I help you today?"
+
+    def test_should_stop_interrupts_and_rolls_the_turn_back(self, monkeypatch, fake_model_card):
+        monkeypatch.setenv("TUFFY_NO_AUTO_MEMORY", "1")
+        session = _fake_session(["<think>x</think>Hello! How can I help you today? I am here."])
+        before = list(session.messages)
+        tokens = []
+        stop_after_first = lambda: len(tokens) >= 1
+        assert self._run(session, on_token=tokens.append, should_stop=stop_after_first) is False
+        assert session.messages == before      # user message and partial reply were rolled back

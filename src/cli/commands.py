@@ -26,12 +26,7 @@ from src.cli.display import (
 
 # --- /help -------------------------------------------------------------
 
-# Grouped by what a row acts on, and ordered within a group from the most
-# used to the most drastic - so "/new" is the first thing read under Chat and
-# "/purge" (which throws away everything the agent has learned) is the last.
-# Memory has its own group rather than sitting under Chat: those rows act on
-# the long-term store, which outlives every conversation. Same for Network,
-# which decides what the whole session may reach.
+# Grouped by what a row acts on, most used first and most drastic last.
 _HELP_SECTIONS = [
     ("Chat", [
         ("/new", "start a fresh conversation (keeps long-term memory)"),
@@ -53,6 +48,7 @@ _HELP_SECTIONS = [
         ("/memory search <query>", "search past conversations and facts"),
         ("/memory facts <key>", "show the full version history of one fact key"),
         ("/memory quarantine", "show recently rejected/quarantined auto-extractions"),
+        ("/memory status", "debug: why memory's tier, vector search and LLM extraction are on or off"),
         ("/memory forget <key>", "forget one fact key (non-destructive tombstone)"),
         ("/purge", "wipe the long-term memory database (archives the old one first)"),
     ]),
@@ -111,10 +107,10 @@ def cmd_memory(session: Session, arg: str = ""):
         sessions = memory.mem.sessions(n=5)
         lessons = memory.mem.lessons()
         
-        profile = memory.mem.profile
+        status = memory.mem.status
         print_heading("Memory store")
         print_fields([
-            ("tier", profile.tier.name),
+            ("tier", status.tier.name),
             ("facts", str(stats.get("facts", 0))),
             ("sessions", str(stats.get("sessions", 0))),
             ("lessons", str(stats.get("lessons", 0))),
@@ -142,15 +138,15 @@ def cmd_memory(session: Session, arg: str = ""):
             for lesson in lessons:
                 print(f"  {lesson}")
 
-        clusters = memory.mem.clusters()
-        if clusters:
-            print_heading("Knowledge graph clusters")
+        topics = memory.mem.topics()
+        if topics:
+            print_heading("Knowledge graph topics")
             print_rows(
                 (
-                    cluster.get("label") or f"cluster {cluster['cluster_id']}",
-                    _one_line(", ".join(cluster["members"][:8]), 120),
+                    topic.get("name") or f"topic {topic['id']}",
+                    _one_line(", ".join(topic["members"][:8]), 120),
                 )
-                for cluster in clusters[:10]
+                for topic in topics[:10]
             )
         print()
         return
@@ -163,7 +159,7 @@ def cmd_memory(session: Session, arg: str = ""):
         if not subarg:
             print(f"{C_WARN}Usage: /memory search <query>{C_RESET}\n")
             return
-        hits = memory.mem.recall(subarg)
+        hits = memory.mem.search(subarg)
         print_heading(f"Memory search: '{subarg}'")
         if not hits:
             print(f"  {C_DIM}No relevant memories found.{C_RESET}")
@@ -181,17 +177,15 @@ def cmd_memory(session: Session, arg: str = ""):
         if not subarg:
             print(f"{C_WARN}Usage: /memory facts <key>{C_RESET}\n")
             return
-        history = memory.mem.fact_history(subarg)
+        history = memory.mem.history(subarg)
         print_heading(f"Fact history: '{subarg}'")
         if not history:
             print(f"  {C_DIM}No fact found with key '{subarg}'.{C_RESET}")
         print_rows(
             (
                 (
-                    f"[{fact.valid_from}]",
-                    f"{fact.value} {C_DIM}("
-                    f"{'archived' if fact.archived else ('invalidated' if fact.invalidated_at else 'active')}"
-                    f"){C_RESET}",
+                    f"[{fact.since}]",
+                    f"{fact.value} {C_DIM}({'invalidated' if fact.until else 'active'}){C_RESET}",
                 )
                 for fact in history
             ),
@@ -209,8 +203,19 @@ def cmd_memory(session: Session, arg: str = ""):
         else:
             print(f"{C_WARN}Fact '{subarg}' was not found.{C_RESET}\n")
             
+    elif subcmd == "status":
+        status = memory.mem.status
+        print_heading("Memory status", "elastimem Status.reasons")
+        print_fields([
+            ("tier", status.tier.name),
+            ("keep_turns", str(status.keep_turns)),
+            ("graph_hops", str(status.graph_hops)),
+            *status.reasons.items(),
+        ])
+        print()
+
     elif subcmd == "quarantine":
-        entries = memory.mem.quarantine_entries(20)
+        entries = memory.mem.rejected(20)
         print_heading("Quarantined extractions", "rejected before reaching memory")
         if not entries:
             print(f"  {C_DIM}No quarantined entries.{C_RESET}")
@@ -227,20 +232,15 @@ def cmd_memory(session: Session, arg: str = ""):
         )
         print()
     else:
-        print(f"{C_WARN}Unknown memory subcommand: {subcmd}. Use search, facts, forget, or quarantine.{C_RESET}\n")
+        print(f"{C_WARN}Unknown memory subcommand: {subcmd}. Use search, facts, forget, status, or quarantine.{C_RESET}\n")
 
 
 # --- /models ---------------------------------------------------------------
 
 _PROVIDER_LABELS = {
     "llama_cpp": "local (llama.cpp)",
-    "anthropic": "Anthropic API",
     "openai_compatible": "OpenAI-compatible API",
 }
-# Display order: local first, then Claude (this codebase's primary API
-# provider), then other OpenAI-compatible providers. Any provider not listed
-# here (shouldn't happen - KNOWN_PROVIDERS is the source of truth) sorts last.
-_PROVIDER_DISPLAY_ORDER = ["llama_cpp", "anthropic", "openai_compatible"]
 
 
 def _api_key_state(api_key_env: str) -> str:
@@ -258,30 +258,12 @@ def _api_key_state(api_key_env: str) -> str:
 
 
 def _ordered_model_ids() -> list[str]:
-    """Every registered model id, local first, then Anthropic, then other
-    OpenAI-compatible providers, preserving registration order within each."""
-    return sorted(
-        model_registry.list_ids(),
-        key=lambda model_id: _PROVIDER_DISPLAY_ORDER.index(model_registry.get(model_id)["provider"])
-        if model_registry.get(model_id)["provider"] in _PROVIDER_DISPLAY_ORDER
-        else len(_PROVIDER_DISPLAY_ORDER),
-    )
+    """Every registered model id, local models first, registration order kept."""
+    return sorted(model_registry.list_ids(), key=lambda m: model_registry.get(m)["provider"] != "llama_cpp")
 
 
 def _model_row_labels(model_ids: list[str]) -> list[str]:
-    """One padded line per model: id, name, provider, capabilities.
-
-    Four columns instead of provider-grouped headings, because the picker
-    below has to show every model as a single selectable line - a heading is
-    not selectable, so grouping by heading would put unselectable rows in the
-    middle of an arrow-key list. The provider moves into its own column,
-    which reads the same way and stays uniform for every model.
-
-    Widths come from the plain text, then the color is wrapped around the
-    already-padded cell: ANSI codes are zero-width on screen but not to
-    len(), so padding a pre-colored string mis-aligns every row that carries
-    a different amount of markup.
-    """
+    """One padded line per model: id, name, provider, capabilities."""
     cards = [model_registry.get(model_id) for model_id in model_ids]
     names = [card["name"] for card in cards]
     providers = [_PROVIDER_LABELS.get(card["provider"], card["provider"]) for card in cards]
@@ -293,11 +275,8 @@ def _model_row_labels(model_ids: list[str]) -> list[str]:
     capabilities = [", ".join(card["capabilities"]) for card in cards]
     caps_width = column_width(capabilities)
 
-    # Rows must not wrap: the selector redraws by counting lines (see
-    # select_one), so one wrapped row throws off every later frame's clear and
-    # smears the list across the terminal. On a narrow window the least
-    # informative column goes first - capabilities, then provider - rather
-    # than letting the whole thing wrap.
+    # Rows must not wrap: the selector redraws by counting lines.
+    # On a narrow window the least informative columns are dropped first.
     columns = shutil.get_terminal_size(fallback=(80, 24)).columns
     room = columns - 6   # selector's own "  <marker> " gutter, plus a margin
     show_caps = id_width + name_width + provider_width + caps_width + 6 <= room
@@ -312,11 +291,7 @@ def _model_row_labels(model_ids: list[str]) -> list[str]:
             cells.append(provider.ljust(provider_width))
         if show_caps:
             cells.append(caps.ljust(caps_width))
-        # Plain text, no color of its own, and padded to a uniform length
-        # rather than right-stripped: the selector paints the highlighted row
-        # in reverse video, which only reads as a bar if every row is the same
-        # width, and any color baked in here would fight the dim it applies to
-        # the rows that aren't selected.
+        # Plain, uniformly padded text: the selector paints the selected row in reverse video.
         labels.append("  ".join(cells))
     return labels
 
@@ -376,12 +351,8 @@ def _switch_model(session: Session, requested_id: str, make_default: bool = Fals
         print(f"{C_WARN}{e}{C_RESET}\n")
         return
 
-    # The model decides the network mode, not the other way around: asking
-    # for an API model IS asking to be online, so switch the mode instead of
-    # refusing the switch and making the user type '/network online' first.
-    # Only this direction is implied — a local model works perfectly well
-    # online (it's the default startup combination), so picking one never
-    # forces offline.
+    # Asking for an API model implies going online, so switch the mode instead of refusing.
+    # A local model works online too, so picking one never forces offline.
     network_followed_model = netmode.is_offline() and card["provider"] != "llama_cpp"
     if network_followed_model:
         apply_network_mode("online")
@@ -393,10 +364,7 @@ def _switch_model(session: Session, requested_id: str, make_default: bool = Fals
             session.switch_model(requested_id)
         except Exception as e:
             if network_followed_model:
-                # The mode was only changed to serve a switch that didn't
-                # happen — leaving it online would silently re-enable web
-                # tools and API models for a session still running the same
-                # local model the user was offline with.
+                # Undo the mode change made for a switch that did not happen.
                 apply_network_mode("offline")
                 print(f"{C_DIM}Stayed in offline mode.{C_RESET}")
             print(f"{C_WARN}Couldn't switch to '{requested_id}': {e}{C_RESET}")
@@ -419,11 +387,6 @@ def _switch_model(session: Session, requested_id: str, make_default: bool = Fals
 def cmd_models(session: Session, arg: str):
     """'/models' picks a model with the arrow keys; 'default' and 'info' take
     an optional id and otherwise pick one the same way.
-
-    A bare id ('/models <id>', '/models switch <id>') still works and is what
-    the picker falls back to when stdin isn't a terminal (piped input, a
-    script), but it is no longer the documented path - the picker shows the
-    ids, so nothing has to be memorized or copied.
     """
     arg = arg.strip()
 
@@ -463,20 +426,11 @@ def cmd_models(session: Session, arg: str):
 def apply_network_mode(mode: str) -> None:
     """Makes `mode` the live network mode: in-memory value, persisted
     setting, and memory's embedder policy.
-
-    The single place those three are kept in step, because the mode is now
-    changed from two directions — the user typing '/network <mode>', and a
-    model switch implying one (see cmd_models: picking an API model means
-    online). Callers own their own announcements; this function prints only
-    what the embedder itself has to say (a first-run download line, or the
-    'keyword search for now' notice when offline with nothing cached).
     """
     netmode.set_mode(mode)
     set_network_mode(mode)
-    # Applied before the next turn can trigger the embedder lazily: going
-    # offline gates its downloads off, going online lifts that gate and (if
-    # it was never fetched) downloads it here, where a progress line is safe
-    # to print - not mid-turn under the spinner. See src/embedder.py.
+    # Apply before a turn can lazily load the embedder: offline gates downloads, online
+    # lifts the gate and fetches it here, where printing a progress line is safe.
     from src import embedder
     embedder.prepare(
         offline=(mode == "offline"),
@@ -603,18 +557,13 @@ def cmd_network_info(session: Session):
         ("downloads", "blocked while offline" if offline else "allowed"),
     ]
 
-    voice_fields = [
-        ("text-to-speech", "Piper (local)" if offline else "Maya (hosted), Piper when offline"),
-    ]
-
     blocks = [
         ("Network mode", network_fields),
         ("Models", model_fields),
         ("Tools", tool_fields),
         ("Memory embedder", embedder_fields),
-        ("Voice", voice_fields),
     ]
-    # One label column for all five blocks: this command exists to be read
+    # One label column for all four blocks: this command exists to be read
     # top to bottom as a single report, so the values must line up across
     # blocks and not restart at a new indent under every heading.
     width = column_width(label for _title, fields in blocks for label, _value in fields)

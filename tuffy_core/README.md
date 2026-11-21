@@ -37,9 +37,8 @@ Rather than introducing new dependencies, `tuffy_core` acts as a thin wrapper ar
 * **`memory_quarantine(n: int = 20)`**: Recently rejected/quarantined automatic fact extractions.
 
 ### 4. Network Mode (online / offline)
-Offline is enforced, not advisory. One word decides four unrelated things: which models may load,
-which tools the model is even told exist, whether memory's embedder may download, and which TTS
-engine `create_tts_engine()` returns.
+Offline is enforced, not advisory. One word decides three unrelated things: which models may load,
+which tools the model is even told exist, and whether memory's embedder may download.
 
 * **`get_network_mode()`**: The live mode for this process, `"online"` or `"offline"`. This is the
   in-memory value everything reads during a session, which is not necessarily the persisted one.
@@ -63,16 +62,7 @@ engine `create_tts_engine()` returns.
 
 ### 6. Voice Services
 * **`WhisperSTT`**: Speech-to-Text transcriber wrapper using local Whisper weights.
-* **`PiperTTS`**: Local, on-device Text-to-Speech using Piper voices. The only engine available
-  offline.
-* **`MayaTTS`**: Maya Research's cloud Text-to-Speech, used online. Interface-identical to
-  `PiperTTS` (`synthesize()` yields mono PCM16 chunks, plus `sample_rate`/`sample_width`/
-  `channels`), so a caller can swap one for the other without touching its playback path. Needs
-  `MAYA_API_KEY` in the environment or `.env`; raises `MayaTTSError` from the constructor if absent.
-* **`create_tts_engine()`**: Returns the engine matching the live network mode - Piper when
-  offline (Maya is never attempted), Maya when online with Piper as fallback. Never raises for a
-  missing key. Re-call it after `set_network_mode()`: the engine is chosen at construction and does
-  not follow later mode changes on its own.
+* **`PiperTTS`**: Local, on-device Text-to-Speech using Piper voices.
 
 ---
 

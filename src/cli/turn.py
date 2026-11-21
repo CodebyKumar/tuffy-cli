@@ -1,13 +1,7 @@
 """Runs one user turn to completion: builds the message list, drives
 src.engine.turn_engine.run_turn, and renders each TurnEvent as it arrives —
 spinner label updates, trace lines (thoughts/tool calls/results), live
-answer tokens — then folds the result back into session history.
-
-Replaces the previous design where the engine pushed side-information out
-through session.trace_cb/status_cb callbacks while the token loop here only
-saw plain text. Here there is exactly one thing being iterated — the event
-stream — and every branch below corresponds to one event type. No hidden
-control flow, no values smuggled through StopIteration."""
+answer tokens — then folds the result back into session history."""
 
 import json
 import os
@@ -43,21 +37,10 @@ def _dump_debug_context(user_input: str, messages: list) -> None:
 
 
 def _run_turn_events(session: Session, user_input: str):
-    """Generator doing the actual turn work: history assembly/trimming,
-    driving turn_engine.run_turn, health/memory bookkeeping, and
-    rollback-on-failure — yields each TurnEvent as it happens, plus a
-    trailing sentinel-free "did it succeed" outcome via StopIteration isn't
-    used here (a generator's return value is easy to lose if a caller
-    doesn't fully drain it); instead the caller inspects session state
-    after the generator is exhausted, same as run_turn always has.
-
-    This is the shared core behind both the terminal's run_turn (below,
-    which renders each event to stdout) and tuffy_core.run_turn_stream (which
-    yields events straight to an external caller) — the exact same
-    trimming/health/memory side effects happen either way, only the
-    rendering differs."""
-    memory.mem.tick()
-    plan = memory.mem.build_context(user_input)
+    """Generator doing the turn work: history trimming, the engine run, health/memory
+    bookkeeping and rollback on failure. Shared by run_turn (renders to stdout) and
+    tuffy_core.run_turn_stream (yields events); callers inspect session state afterwards."""
+    plan = memory.mem.context(user_input)
 
     messages = session.messages
     messages[0] = session.system_message(context_plan=plan)
@@ -68,14 +51,14 @@ def _run_turn_events(session: Session, user_input: str):
         user_message = session.agent.attach_image(user_message, pending_image)
     messages.append(user_message)
     keep_only_latest_image(messages)
-    session.messages = messages = trim_history(messages, plan)
+    session.messages = messages = trim_history(messages, plan.keep_turns)
     turn_start = len(messages) - 1
 
     full_response = ""
     outcome_failed = None
 
     try:
-        with memory.mem.foreground():
+        with memory.mem.pause():
             event_stream = turn_engine.run_turn(session.agent.provider, session.agent.sampling_params, messages)
             for event in event_stream:
                 yield event
@@ -95,15 +78,9 @@ def _run_turn_events(session: Session, user_input: str):
         session.health.record(outcome_failed.kind)
         del messages[turn_start:]
         if outcome_failed.kind == "context_overflow":
-            # Rolling back this turn's own additions (above) isn't enough —
-            # the PRE-EXISTING history was already large enough to overflow,
-            # so the very next turn would hit the same wall immediately.
-            # Force a hard trim down to a small fixed window now, rather
-            # than waiting for the normal budget-based trim_history (which
-            # runs on the next turn anyway, but against the same
-            # already-too-large plan.keep_last_n_turns that let this
-            # happen).
-            session.messages = messages = _force_trim(messages, keep_last_n_turns=1)
+            # The existing history alone overflowed, so rolling back this turn is not enough:
+            # hard-trim now or the next turn hits the same wall.
+            session.messages = messages = trim_history(messages, keep_turns=1)
         return
 
     # The pending image is only cleared once the turn actually succeeded —
@@ -112,12 +89,7 @@ def _run_turn_events(session: Session, user_input: str):
     session.pending_image_data_uri = None
 
     if not full_response.strip():
-        # Belt-and-suspenders: run_turn is expected to always force a real
-        # answer (see turn_engine._final_answer_guaranteed), but if every
-        # guard somehow still lets an empty reply through, don't save a
-        # blank turn — it corrupts history (the model sees its own empty
-        # reply as an example to repeat) and pollutes elastimem's episodic
-        # record.
+        # Should not happen (the engine forces an answer), but never save a blank turn.
         del messages[turn_start:]
         session.health.record("empty")
         yield Failed(kind="empty", message="No response generated", recoverable=True)
@@ -130,29 +102,40 @@ def _run_turn_events(session: Session, user_input: str):
     compact_turn(messages, turn_start)
     session.health.record(None)
 
-    memory.mem.record_turn(user_input, full_response)
+    memory.mem.record(user_input, full_response)
 
 
-def run_turn(session: Session, user_input: str) -> bool:
+def run_turn(session: Session, user_input: str, on_token=None, should_stop=None) -> bool:
     """Runs one user turn to completion, rendering each event to stdout as
     it arrives. Returns False if generation was interrupted/failed and the
     turn was rolled back, True otherwise."""
     renderer = _TurnRenderer()
     outcome_failed = None
 
+    events = _run_turn_events(session, user_input)
+    interrupted = False     # throw once only: a second throw would skip the rollback code
     try:
-        for event in _run_turn_events(session, user_input):
+        event = next(events, None)
+        while event is not None:
             renderer.render(event)
+            if isinstance(event, Token) and on_token:
+                on_token(event.text)
             if isinstance(event, Failed):
                 outcome_failed = event
+            try:
+                if should_stop and not interrupted and should_stop():
+                    interrupted = True
+                    # Lands in _run_turn_events' KeyboardInterrupt handler, which rolls back.
+                    event = events.throw(KeyboardInterrupt)
+                else:
+                    event = next(events, None)
+            except (StopIteration, KeyboardInterrupt):
+                event = None
     finally:
         renderer.finish()
 
     if outcome_failed is not None:
-        # Printed through the renderer's own prefix rather than after a bare
-        # "AI ❯" line of its own: one turn gets exactly one "AI ❯", the same
-        # way a successful turn does, so the transcript stays a clean
-        # You/AI alternation even when the turn failed.
+        # Printed under the turn's existing "AI ❯" prefix so the transcript alternates cleanly.
         renderer.print_under_prefix(_failure_message(outcome_failed))
         if outcome_failed.kind != "empty" and session.health.should_nudge():
             print(
@@ -164,18 +147,6 @@ def run_turn(session: Session, user_input: str) -> bool:
 
     print("\n")
     return True
-
-
-def _force_trim(messages: list, keep_last_n_turns: int) -> list:
-    """A fixed-budget trim_history call for the context_overflow recovery
-    path, where the normal plan-derived budget already proved too generous
-    for what actually fit. A plain object with just the one attribute
-    trim_history reads, rather than a full context_plan."""
-    class _FixedPlan:
-        pass
-    plan = _FixedPlan()
-    plan.keep_last_n_turns = keep_last_n_turns
-    return trim_history(messages, plan)
 
 
 def _failure_message(failure: Failed) -> str:
@@ -205,15 +176,7 @@ class _TurnRenderer:
     """Owns the spinner and the 'has AI ❯ been printed yet this turn' state
     — both turn-scoped, both used only here, instead of being split across
     Session attributes (trace_printed, active_spinner) that every other
-    piece of code had to know not to touch mid-turn.
-
-    Trace lines (thought/tool_call/tool_result) can arrive interleaved with
-    live answer tokens across ReAct hops, so the spinner is stopped just
-    long enough to print each trace line and restarted afterward - EXCEPT
-    once the final answer's tokens start arriving, at which point the
-    spinner is retired for the rest of the turn (a hop can never emit a
-    trace line after its own answer tokens have started, since a tool-call
-    hop and a final-answer hop are mutually exclusive per hop)."""
+    piece of code had to know not to touch mid-turn."""
 
     def __init__(self):
         self.spinner = Spinner()
@@ -240,14 +203,7 @@ class _TurnRenderer:
             self.spinner.stop(show_prompt=False)
             self._print_prompt_prefix()
             if event.thought:
-                # The <tool_call> JSON's own "thought" field is a distinct,
-                # short rationale the model writes for THIS call - print it
-                # as a real, permanent [thought] line (same as a <think>
-                # block) rather than feeding it to the spinner label, where
-                # it used to flash for a fraction of a second as
-                # "AI ❯ <thought text>..." and then vanish the instant the
-                # next event stopped the spinner. Nothing should only ever
-                # exist as spinner text.
+                # The call's own "thought" is printed as a permanent line, not spinner text.
                 print(f"{C_BLUE}[thought] {event.thought}{C_RESET}", flush=True)
             args_json = json.dumps(event.arguments, ensure_ascii=False)
             print(f"{C_WARN}[execute] {event.name}({args_json}){C_RESET}", flush=True)
@@ -259,29 +215,15 @@ class _TurnRenderer:
             print(f"{color}[result] {event.result}{C_RESET}", flush=True)
             self.spinner.start()
         elif isinstance(event, AnswerStart):
-            # Retires the spinner and prints the "AI ❯" prefix BEFORE any
-            # answer content streams, rather than inferring "the answer
-            # started" from the first Token itself (the old signal). That
-            # inference raced against the spinner's own background-thread
-            # redraw: if the first Token happened to land while the spinner
-            # was mid-frame, and that Token's text contained a newline or
-            # multiple lines (a code fence, a list), the spinner's row-count
-            # tracking (see Spinner._clear_last_render) could miscount and
-            # corrupt the terminal display on the next redraw it never got
-            # to do, since answer text was now sharing the same screen
-            # region a still-notionally-running spinner thought it owned.
-            # This event makes the handoff a hard boundary instead of a race.
+            # A hard boundary: retire the spinner and print the prefix before any answer text, so
+            # a spinner redraw cannot race with streaming tokens.
             if not self._answer_started:
                 self._answer_started = True
                 self.spinner.stop(show_prompt=False)
                 self._print_prompt_prefix()
         elif isinstance(event, Token):
             if not self._answer_started:
-                # Fallback for the (should be rare, given personas.yaml now
-                # mandates the tag) case where the model's reply never used
-                # <final_response> at all - same handoff as AnswerStart,
-                # just triggered by the first Token instead of a dedicated
-                # event, exactly as before this fix existed.
+                # Fallback for replies that never used <final_response>: same handoff on the first Token.
                 self._answer_started = True
                 self.spinner.stop(show_prompt=False)
                 self._print_prompt_prefix()
@@ -290,12 +232,8 @@ class _TurnRenderer:
         # final newline/error message itself once the loop ends.
 
     def finish(self):
-        # show_prompt=False: the spinner used to leave a trailing "AI ❯ " of
-        # its own here, which on a failed turn (the only case where the
-        # spinner is still running at the end) produced an empty "AI ❯" line
-        # followed by the error on the next line — two prefixes for one turn.
-        # print_under_prefix below prints that prefix instead, and only when
-        # this turn hasn't already printed one.
+        # show_prompt=False: a failed turn's spinner would otherwise leave a second "AI ❯";
+        # print_under_prefix prints it once.
         self.spinner.stop(show_prompt=False)
 
     def print_under_prefix(self, text: str):

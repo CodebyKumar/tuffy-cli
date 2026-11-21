@@ -1,29 +1,4 @@
-"""First-run setup for Elastimem's built-in semantic-recall embedder.
-
-Elastimem wires its own embedder (BAAI/bge-small-en-v1.5, served as ONNX via
-fastembed) whenever the host supplies none - which Tuffy deliberately does,
-so recall quality needs no API key. That embedder loads lazily, on the first
-actual embedding call, and in Tuffy the first embedding call is the memory
-retrieval src/cli/turn.py runs at the very start of every turn
-(mem.build_context). Left alone, that means the model's one-time ~67MB
-download from Hugging Face happens:
-
-  - mid-turn, behind the spinner, with huggingface_hub's own tqdm bars and
-    hf_xet's "unauthenticated requests" warning writing straight into the
-    terminal rows the renderer owns - which is what shredded the
-    "You ❯"/"AI ❯" alternation into interleaved progress bars;
-  - before the provider call, so a turn that could never succeed (expired
-    API key -> 401) still paid the whole download first;
-  - over the network even in offline mode, where nothing else is allowed to
-    touch it (see src/network_mode.py);
-  - into fastembed's default cache directory, which is the system TEMP dir
-    (tempfile.gettempdir()/fastembed_cache) - wiped by OS cleanup, so the
-    same download comes back days later as if it had never happened.
-
-This module owns all four fixes: a stable cache location, silenced
-third-party output, an explicit announced prewarm at startup (and on
-'/network online'), and a hard network gate when offline.
-"""
+"""First-run setup for Elastimem's built-in semantic-recall embedder."""
 
 import contextlib
 import os
@@ -31,19 +6,13 @@ import sys
 import tempfile
 import warnings
 
-# fastembed's registry entry for the model elastimem asks for: the ONNX
-# build lives in a Qdrant-published mirror, not under the BAAI org, so the
-# on-disk cache directory is named after that repo. Only used for the
-# "is it already downloaded?" check - the model itself is always named by
-# elastimem, never here.
+# fastembed's cache dir is named after the Qdrant mirror of the ONNX build; used only
+# for the "already downloaded?" check.
 _HF_REPO = "qdrant/bge-small-en-v1.5-onnx-q"
 _CACHE_SUBDIR = "models--" + _HF_REPO.replace("/", "--")
 _DOWNLOAD_SIZE = "~67MB"
 
-# Kept beside the memory database rather than under the repo's data/ dir or
-# fastembed's tempdir default: this is a user-level cache (one download
-# serves every Tuffy checkout on the machine), and it must survive reboots
-# and OS temp cleanup or the "one-time" download stops being one-time.
+# User-level cache next to the memory database so it survives reboots and temp cleanup.
 _CACHE_ROOT = os.path.join(
     os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"),
     "tuffy",
@@ -58,9 +27,6 @@ def configure_env() -> None:
     own console output. Must run before the first embedding call; imported
     for its side effect by src/memory.py, which every consumer (terminal,
     tuffy_core, voice) already imports before a turn can happen.
-
-    A user-set FASTEMBED_CACHE_PATH still wins - someone who already has the
-    model cached elsewhere shouldn't be made to re-download it.
     """
     os.environ.setdefault("FASTEMBED_CACHE_PATH", _CACHE_ROOT)
     # Progress bars and telemetry from huggingface_hub are console noise for
@@ -68,11 +34,7 @@ def configure_env() -> None:
     # line prepare() prints is the whole story it needs to tell.
     os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
-    # fastembed unconditionally calls huggingface_hub.enable_progress_bars()
-    # after a cache-only load attempt, and huggingface_hub answers that with a
-    # UserWarning because the env var above outranks it. Harmless, but it
-    # would print into the terminal from whatever code path happened to
-    # trigger a lazy load - the exact noise this module exists to prevent.
+    # fastembed re-enables hf progress bars after a cache-only load, which warns; silence it.
     warnings.filterwarnings(
         "ignore",
         message="Cannot enable progress bars.*",
@@ -110,13 +72,7 @@ def is_ready() -> bool:
 @contextlib.contextmanager
 def _quiet():
     """Redirects fds 1 and 2 into a throwaway buffer for the duration of the
-    load, and hands back the captured text.
-
-    fd-level rather than contextlib.redirect_stdout: hf_xet's downloader and
-    tqdm write to the file descriptor from outside Python's sys.stdout
-    object, so a Python-level redirect leaves exactly the output that
-    corrupts the CLI display. Captured (not discarded) so a failure can be
-    explained instead of vanishing."""
+    load, and hands back the captured text."""
     buffer = tempfile.TemporaryFile(mode="w+")
     sys.stdout.flush()
     sys.stderr.flush()
@@ -146,20 +102,16 @@ def _load() -> tuple[bool, str]:
     captured output). Never raises: elastimem's own contract is that an
     unavailable embedder degrades to FTS5/keyword retrieval, and a startup
     step must not be able to stop Tuffy from starting."""
-    from elastimem import default_embedder
+    # Private elastimem hook (no public one); pinned by test_elastimem_contract.
+    from elastimem.retrieval import vectors
 
-    # elastimem latches "embedder unavailable" for the whole process on the
-    # first failed load, which is right for its own lazy path (don't retry a
-    # 130MB download on every recall) but wrong for ours: the usual reason
-    # our load fails is a gated/absent network, and '/network online' is
-    # exactly the event that makes a retry worth one attempt. Cleared only
-    # here, immediately before a deliberate, user-visible load.
-    default_embedder._unavailable = False
+    # elastimem latches "unavailable" for the process after a failed load; clear it so
+    # '/network online' gets one retry.
+    vectors._model_error = None
 
     with _quiet() as captured:
         try:
-            vector = default_embedder.embed_query("warmup")
-            ok = bool(vector)
+            ok = vectors._builtin() is not None
         except Exception:
             ok = False
     return ok, (captured[0] if captured else "")
@@ -168,19 +120,6 @@ def _load() -> tuple[bool, str]:
 def prepare(*, offline: bool, announce=print) -> str:
     """Gets the embedder into whatever state the current network mode allows,
     exactly once per process, at a moment where printing a line is safe.
-
-    Returns one of:
-      'ready'          - loaded and usable (semantic recall on)
-      'downloaded'     - same, but a first-run download happened just now
-      'skipped-offline'- offline with nothing cached; network gated off,
-                         retrieval stays on FTS5/keyword search
-      'unavailable'    - load failed; same keyword-search fallback
-      'disabled'       - TUFFY_SKIP_EMBEDDER_PREWARM=1; nothing touched, so
-                         elastimem's own lazy load still applies if a turn
-                         runs (used by the test suite, where no turn does)
-
-    `announce` takes one already-formatted line (main.py passes a colored
-    printer); nothing else in this module writes to the terminal.
     """
     global _prepared_ready
     configure_env()
@@ -193,10 +132,7 @@ def prepare(*, offline: bool, announce=print) -> str:
     cached = is_downloaded()
 
     if offline:
-        # Offline means offline for this subsystem too. HF_HUB_OFFLINE is
-        # what fastembed itself honors (it converts to local_files_only),
-        # so it also covers the lazy path if anything embeds later without
-        # coming through prepare().
+        # HF_HUB_OFFLINE is what fastembed honors, so this also covers later lazy loads.
         os.environ["HF_HUB_OFFLINE"] = "1"
         if not cached:
             announce(

@@ -25,7 +25,7 @@ _FAKE_MODEL_ID = "fake-public-api-model"
 @pytest.fixture(autouse=True)
 def isolated_memory_db(tmp_path, monkeypatch):
     """Same rationale as test_cli_turn_integration.py's fixture of the same
-    name: run_turn_stream drives memory.mem.record_turn()/build_context()
+    name: run_turn_stream drives memory.mem.record()/context()
     on the real module-level singleton unless it's swapped out."""
     import elastimem
     import src.memory as memory

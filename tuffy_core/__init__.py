@@ -66,9 +66,6 @@ __all__ = [
     "embedder_status",
     "WhisperSTT",
     "PiperTTS",
-    "MayaTTS",
-    "MayaTTSError",
-    "create_tts_engine",
 ]
 
 
@@ -252,9 +249,9 @@ def memory_summary() -> dict:
     import src.memory as memory
 
     stats = memory.mem.stats()
-    profile = memory.mem.profile
+    status = memory.mem.status
     return {
-        "tier": profile.tier.name,
+        "tier": status.tier.name,
         "fact_count": stats.get("facts", 0),
         "session_count": stats.get("sessions", 0),
         "lesson_count": stats.get("lessons", 0),
@@ -269,7 +266,7 @@ def memory_search(query: str) -> list[dict]:
     {"text", "kind", "date", "score"}."""
     import src.memory as memory
 
-    hits = memory.mem.recall(query)
+    hits = memory.mem.search(query)
     return [
         {"text": hit.text, "kind": hit.kind, "date": hit.date, "score": hit.score}
         for hit in hits
@@ -287,16 +284,16 @@ def memory_facts() -> dict[str, str]:
 def memory_fact_history(key: str) -> list[dict]:
     """Version history for one fact key - mirrors /memory facts <key>'s
     output (src/cli/commands.py's cmd_memory, "facts" subcommand) as a list
-    of {"value", "valid_from", "status"} ("active" | "invalidated" |
-    "archived"), newest revision last."""
+    of {"value", "valid_from", "status"} ("active" | "invalidated"),
+    newest revision last."""
     import src.memory as memory
 
-    history = memory.mem.fact_history(key)
+    history = memory.mem.history(key)
     return [
         {
             "value": fact.value,
-            "valid_from": fact.valid_from,
-            "status": "archived" if fact.archived else ("invalidated" if fact.invalidated_at else "active"),
+            "valid_from": fact.since,
+            "status": "invalidated" if fact.until else "active",
         }
         for fact in history
     ]
@@ -316,7 +313,7 @@ def memory_quarantine(n: int = 20) -> list[dict]:
     {"ts", "key", "value", "reason", "source"}."""
     import src.memory as memory
 
-    return memory.mem.quarantine_entries(n)
+    return memory.mem.rejected(n)
 
 
 def list_skills() -> list[dict]:
@@ -411,7 +408,7 @@ def set_network_mode(mode: str, session: Optional["AgentSession"] = None) -> dic
 
     Offline is enforced, not advisory: it decides which models may load,
     which tools the model is told exist, whether memory's embedder may
-    download, and which TTS engine create_tts_engine() returns. Pass
+    download. Pass
     `session` to have that enforcement applied to a live session - going
     offline while an API model is active moves it to FALLBACK_MODEL, exactly
     as cmd_network does, because leaving a network-dependent model selected
@@ -484,21 +481,7 @@ def network_info(session: Optional["AgentSession"] = None) -> dict:
         "local_fallback_model": FALLBACK_MODEL,
         "tools_disabled": sorted(OFFLINE_UNAVAILABLE_TOOLS) if offline else [],
         "embedder_may_download": not offline,
-        # elastimem 0.2.0 split one embeddings flag into three. "Can this
-        # search semantically right now?" is vector_recall_enabled (True at
-        # every tier, over already-indexed chunks) AND an embedder actually
-        # being wired - NOT embeddings_enabled, which only answers "may we
-        # index new chunks?" and is False at LITE. See the 0.2.0 upgrade
-        # notes. Falls back to the on-disk cache check if the store hasn't
-        # exposed the flag (older pin).
-        "semantic_recall": (
-            getattr(memory.mem.profile, "vector_recall_enabled", True)
-            and memory.mem.embed_fn is not None
-        ),
-        "indexing_new_chunks": getattr(
-            memory.mem.profile, "embeddings_enabled", None
-        ),
-        "tts_engine": "piper (local)" if offline else "maya (cloud), piper fallback",
+        "semantic_recall": memory.mem.status.vectors,
         "active_model_id": None,
         "active_model_allowed": None,
     }
@@ -543,8 +526,7 @@ class WhisperSTT:
 
 class PiperTTS:
     """Wrapper for Piper Text-to-Speech, loaded lazily to avoid import errors
-    if voice dependencies are not installed. Runs entirely on-device, and is
-    the only engine available in offline mode."""
+    if voice dependencies are not installed. Runs entirely on-device."""
 
     def __init__(self, voice_id: str = "en_US-lessac-medium"):
         from src.voice.tts import PiperTTS as _PiperTTS
@@ -555,65 +537,3 @@ class PiperTTS:
 
     def synthesize(self, text: str):
         return self._impl.synthesize(text)
-
-
-class MayaTTSError(RuntimeError):
-    """Raised when MAYA_API_KEY is missing, or Maya's API can't be reached.
-    Re-exported from src.voice.maya_tts so callers can catch it without
-    importing from src/ - see create_tts_engine(), which handles it for you."""
-
-
-class MayaTTS:
-    """Wrapper for Maya Research's cloud Text-to-Speech, used for voice mode
-    while online. Interface-identical to PiperTTS (synthesize() yields mono
-    PCM16 chunks, plus sample_rate/sample_width/channels), so a caller can
-    swap one for the other without touching its playback path.
-
-    Needs MAYA_API_KEY in the environment or in .env at the repo root.
-    Raises MayaTTSError from the constructor if it's absent - prefer
-    create_tts_engine(), which falls back to Piper instead of raising."""
-
-    def __init__(self, api_key=None, voice=None, language=None):
-        from src.voice.maya_tts import MayaTTS as _MayaTTS, MayaTTSError as _Err
-        try:
-            self._impl = _MayaTTS(api_key=api_key, voice=voice, language=language)
-        except _Err as e:
-            raise MayaTTSError(str(e)) from e
-        self.sample_rate = self._impl.sample_rate
-        self.sample_width = self._impl.sample_width
-        self.channels = self._impl.channels
-        self.voice = self._impl.voice
-        self.language = self._impl.language
-
-    def synthesize(self, text: str):
-        from src.voice.maya_tts import MayaTTSError as _Err
-        try:
-            yield from self._impl.synthesize(text)
-        except _Err as e:
-            raise MayaTTSError(str(e)) from e
-
-
-def create_tts_engine():
-    """Returns the TTS engine matching the live network mode - the same
-    choice src/voice/tts_factory.py makes for the terminal, minus its
-    print() on fallback (logged instead, for consumers with no terminal).
-
-    Offline always yields Piper; Maya is never even attempted, matching how
-    offline blocks API models and network tools. Online prefers Maya and
-    falls back to Piper if MAYA_API_KEY is missing or the API is unreachable
-    at construction time, so this never raises for a missing key.
-
-    Re-call it after set_network_mode() - the engine is chosen once, at
-    construction, and does not follow later mode changes on its own (this is
-    what voice_cli.py does on a mid-session '/network' switch).
-    """
-    from src import network_mode as netmode
-
-    if netmode.is_offline():
-        return PiperTTS()
-
-    try:
-        return MayaTTS()
-    except MayaTTSError as e:
-        _log.info("Maya TTS unavailable (%s) - falling back to local Piper TTS.", e)
-        return PiperTTS()

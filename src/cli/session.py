@@ -72,11 +72,6 @@ def load_agent(model_id: str) -> ModelAgent:
     model_card = model_registry.get(model_id)
     print(f"{C_DIM}Loading model '{model_id}'...{C_RESET}")
     agent = ModelAgent(model_card)
-    # No "Ready: <model> (vision on)" line here: at startup main.py prints the
-    # session block (display.print_session_info) with the model, vision,
-    # context and limits in it, and on a mid-session switch commands.py prints
-    # "Switched to model '<id>'." Either way this line only repeated one of
-    # them.
     if agent.vision_disabled_reason:
         print(f"{C_WARN}[Vision disabled] {agent.vision_disabled_reason}{C_RESET}")
     return agent
@@ -120,10 +115,10 @@ def estimate_tokens(messages: list) -> int:
     return sum(_content_char_count(m["content"]) for m in messages) // 4
 
 
-def trim_history(messages: list, plan) -> list:
-    """Keeps the system prompt, plus the newest user message, and the most
-    recent user/assistant pairs within plan.keep_last_n_turns. Old turns are
-    evicted and reported to elastimem, unless they are image-bearing or the newest user msg."""
+def trim_history(messages: list, keep_turns: int) -> list:
+    """Keeps the system prompt, the newest user message and the newest `keep_turns`
+    user/assistant pairs. Evicted turns are already in elastimem (via record()) and
+    folded into context.summary. Image-bearing pairs are never evicted."""
     if len(messages) <= 2:
         return messages
 
@@ -144,13 +139,11 @@ def trim_history(messages: list, plan) -> list:
         else:
             i -= 1
 
-    # Keep the newest plan.keep_last_n_turns pairs
-    keep_n = getattr(plan, "keep_last_n_turns", 3)
+    keep_n = keep_turns
     pairs_to_keep = pairs[:keep_n]
     pairs_to_evict = pairs[keep_n:]
 
     indices_to_remove = set()
-    evicted_pairs = []
 
     for u_idx, a_idx in pairs_to_evict:
         u_msg = messages[u_idx]
@@ -159,15 +152,8 @@ def trim_history(messages: list, plan) -> list:
         if isinstance(u_msg.get("content"), list) or isinstance(a_msg.get("content"), list):
             continue
         
-        evicted_pairs.append((u_msg["content"], a_msg["content"]))
         indices_to_remove.add(u_idx)
         indices_to_remove.add(a_idx)
-
-    if evicted_pairs:
-        # Reverse to report in chronological order (oldest first)
-        evicted_pairs.reverse()
-        import src.memory as memory
-        memory.mem.report_evictions(evicted_pairs)
 
     # Reconstruct the chat history, filtering out the evicted indices
     new_convo = [msg for idx, msg in enumerate(messages) if idx != 0 and idx != len(messages) - 1 and idx not in indices_to_remove]
@@ -239,7 +225,7 @@ class Session:
         agent at all."""
         new_agent = load_agent(model_id)
         import src.memory as memory
-        memory.mem.drain()
+        memory.mem.flush()
         self.agent.unload()
         gc.collect()
         self.agent = new_agent
@@ -250,16 +236,9 @@ class Session:
         old_model_id = self.current_model_id
         self.current_model_id = model_id
         self.health.reset()
-        # Conversation history is kept (not reset) across a model switch, but
-        # the new model needs to know a switch happened - otherwise it can
-        # mistake a plain "hi" for a nudge to re-answer the last unresolved
-        # question in the carried-over history instead of just greeting back.
-        # Any earlier switch-notice is REPLACED, not appended to - repeated
-        # /models switching within one long session used to leave one of
-        # these system messages behind per switch (trim_history's pairing
-        # logic only evicts consecutive user/assistant pairs, so a lone
-        # injected system message was never eligible for eviction and
-        # accumulated forever).
+        # History is kept across a switch, so tell the new model one happened (else it may
+        # re-answer the last question). Replace any earlier notice: trim_history never
+        # evicts a lone system message, so they would pile up.
         self.messages = [
             m for m in self.messages
             if not (m.get("role") == "system" and m.get("content", "").startswith(_MODEL_SWITCH_TAG))

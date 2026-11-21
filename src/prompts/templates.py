@@ -11,10 +11,7 @@ from datetime import datetime
 
 from src import identity
 
-# Three canonical, tool-agnostic ReAct traces. Deliberately generic — real
-# tool-specific values in examples get parroted back by small models as if
-# they were real input (an earlier example literally caused the agent to
-# view_image('/Users/me/Desktop/screenshot.png')).
+# Generic ReAct traces: tool-specific values in examples get parroted by small models.
 _REACT_EXAMPLES = """\
 Every Assistant turn below starts with a <think> block — this is mandatory on every reply, tool call or not. Every reply that isn't a <tool_call> wraps its actual answer in <final_response>...</final_response> — nothing outside <think> and <final_response> tags, ever.
 
@@ -81,7 +78,7 @@ def runtime_context(
         )
 
     if context_plan:
-        user_facts = context_plan.sections.get("user_facts", "").strip()
+        user_facts = context_plan.sections.get("facts", "").strip()
         if user_facts:
             sections.append(
                 "WHAT YOU KNOW ABOUT THE USER (long-term memory — answer from this "
@@ -93,21 +90,21 @@ def runtime_context(
                 "facts about them, they will appear here."
             )
 
-        graph_context = context_plan.sections.get("graph_context", "").strip()
+        graph_context = context_plan.sections.get("topics", "").strip()
         if graph_context:
             sections.append(
                 "RELATED TOPICS (entities and relationships from your memory graph):\n"
                 + graph_context
             )
 
-        relevant_moments = context_plan.sections.get("relevant_past_moments", "").strip()
+        relevant_moments = context_plan.sections.get("moments", "").strip()
         if relevant_moments:
             sections.append(
                 "RELEVANT PAST MOMENTS (from your memory of previous conversations):\n"
                 + relevant_moments
             )
 
-        prev_sessions = context_plan.sections.get("previous_sessions", "").strip()
+        prev_sessions = context_plan.sections.get("sessions", "").strip()
         if prev_sessions:
             sections.append(
                 "PREVIOUS SESSIONS:\n" + prev_sessions
@@ -119,9 +116,9 @@ def runtime_context(
                 "LESSONS FROM YOUR OWN PAST MISTAKES (apply these):\n" + lessons
             )
 
-        if getattr(context_plan, "rolling_summary", None):
+        if getattr(context_plan, "summary", None):
             sections.append(
-                "EARLIER IN THIS CONVERSATION (condensed):\n" + context_plan.rolling_summary
+                "EARLIER IN THIS CONVERSATION (condensed):\n" + context_plan.summary
             )
     else:
         sections.append(

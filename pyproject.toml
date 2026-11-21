@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "ddgs>=9.14.4",
-    "elastimem>=0.2.0",
+    "elastimem>=0.3.0",
     "fastembed>=0.8.0",
     "llama-cpp-python>=0.3.32",
     "mcp>=1.28.1",
@@ -27,18 +27,11 @@ voice = [
 ]
 
 [tool.uv.sources]
-# Elastimem is a first-party library (github.com/CodebyKumar/elastimem), so the
-# floor above is the real contract and this pin is only about reproducibility:
-# it fixes WHICH build of >=0.2.0 a clone resolves to.
-#
-# Pinned by SHA rather than tag because upstream has never pushed a v0.2.0 tag -
-# only v0.1.0a1 exists, so `tag = "v0.2.0"` would not resolve. Once that tag is
-# pushed, prefer `tag = "v0.2.0"`: a tag says what it is, a SHA does not.
-#
-# To upgrade: bump the floor above, repoint this rev (or tag), `uv sync`, then
-# run `pytest tests/test_elastimem_contract.py` - that test owns the checking
-# so it does not have to be done by hand.
-elastimem = { git = "https://github.com/CodebyKumar/elastimem.git", rev = "9bfc9aff18a8b88fd0e0d3789304d55ea0ea1931" }
+# The floor above is the contract; this pin only fixes which build of >=0.3.0
+# a clone gets. A SHA because there is no v0.3.0 tag yet; prefer the tag once
+# it exists. To upgrade: bump the floor and rev, `uv sync`, then run
+# tests/test_elastimem_contract.py.
+elastimem = { git = "https://github.com/CodebyKumar/elastimem.git", rev = "4eb5b3af348e0fe5709069477c144433199a7e91" }
 
 [dependency-groups]
 dev = [
